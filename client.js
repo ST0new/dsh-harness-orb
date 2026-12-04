@@ -19,8 +19,8 @@
  * replaces it with: a replacement is decoded onto the same unlocked AudioContext
  * and stored in IndexedDB, so the reminder keeps working while minimized.
  *
- * The preferences are two rows in Settings > General, the additive seat for a
- * feature-owned preference: `settings.general.item`.
+ * The preferences are two rows on the bundle's own detail page, through the
+ * `plugins.bundle.config` seat keyed by this package's name.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-harness-orb',
@@ -772,8 +772,8 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Re-render when a preference changes anywhere: the same rows appear on the
-     * bundle page and in Settings > General, and both must show one state.
+     * Re-render when a preference changes, so the page view and its one-line
+     * summary never disagree.
      */
     function useUiTick() {
       const [, tick] = React.useState(0)
@@ -798,7 +798,7 @@ window.__ModuleLoader__.load({
       return h('style', null, STYLE)
     }
 
-    /** The on/off switch, shared by the bundle page and Settings > General. */
+    /** The on/off switch, rendered on the bundle page. */
     function ReminderRow() {
       useLocaleTick()
       useUiTick()
@@ -835,7 +835,7 @@ window.__ModuleLoader__.load({
           }, h('span', { className: 'dsh-orb-knob' }))))
     }
 
-    /** Settings > General row: one sound per state. */
+    /** Bundle page row: one sound per state. */
     function SoundRow() {
       useLocaleTick()
       useUiTick()
@@ -1003,18 +1003,8 @@ window.__ModuleLoader__.load({
           notifyCopy()
         })
         void loadStoredSounds()
-        ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-          name: 'settings.general.item',
-          id: 'dsh-harness-orb-reminders',
-          order: 40,
-        }, ReminderRow))
-        ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-          name: 'settings.general.item',
-          id: 'dsh-harness-orb-sound',
-          order: 41,
-        }, SoundRow))
-        // The bundle's own detail page: same preferences, so the plugin can be
-        // configured where the user reads about it as well as in Settings.
+        // One configuration entry, on the bundle's own detail page: the plugin
+        // is configured where the user reads about it, not in Settings.
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: 'dsh-harness-orb',

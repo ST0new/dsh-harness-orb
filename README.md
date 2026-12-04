@@ -26,7 +26,7 @@
 
 ```mermaid
 flowchart LR
-    A["① 复制仓库地址"] --> B["② 设置 → 插件"] --> C["③ 添加插件"] --> D["④ 粘贴地址并安装"] --> E["⑤ 启用"] --> F["⑥ 设置 → 通用"]
+    A["① 复制仓库地址"] --> B["② 设置 → 插件"] --> C["③ 添加插件"] --> D["④ 粘贴地址并安装"] --> E["⑤ 启用"] --> F["⑥ 插件页里配置"]
 ```
 
 ### 方式一：粘贴仓库地址（推荐）
@@ -34,7 +34,7 @@ flowchart LR
 1. 复制本仓库地址：`https://github.com/ST0new/dsh-harness-orb`
 2. 打开 DSH → **设置 → 插件** → **「添加插件」**
 3. 把地址粘贴到安装输入框，确认安装（这一步会通过 git 克隆仓库并装进当前 profile，需要联网）
-4. 安装完成后在插件页启用它，然后进入 **设置 → 通用**，会看到本插件的两行偏好设置
+4. 安装完成后在插件页启用它，点开本插件，描述下方的设置区就是配置入口
 
 > 安装对话框本身就以 `https://github.com/author/dsh-plugin` 这样的仓库地址作为示例，直接粘贴本仓库链接即可，不需要手动 clone。
 
@@ -47,7 +47,7 @@ flowchart LR
    ```
 
 2. **设置 → 插件 →「添加插件」** → 选择该目录。
-3. 启用后同样在 **设置 → 通用** 看到两行。
+3. 启用后同样在本插件的详情页里配置。
 
 > 这一方式是把目录**链接**进 profile，所以之后 `git pull` 的改动会直接生效——在插件页把本插件**关闭再启用**即可重新加载浏览器模块，不必重启应用。
 
@@ -57,13 +57,13 @@ flowchart LR
 
 安装完成后第一次触发提醒时，如果系统通知没有出现，请检查系统/应用的**通知权限**是否允许；权限不可用时插件仍会响铃。
 
-## 设置
+## 配置
 
-设置 → 通用里新增两行，位置紧接在「性能与用量」之后；插件自己的详情页里也提供同样的两行，两处共用同一份状态：
+配置就在**插件自己的详情页**里（设置 → 插件 → 点开本插件），位于描述下方：
 
 ![插件详情页里的提醒设置：提醒开关、提示音档位与"选择文件/试听/恢复默认"、以及"再次提醒时加大音量"](docs/images/plugin-config.png)
 
-> 上图为插件详情页实拍（深色主题）；「设置 → 通用」里的两行内容与之相同。
+> 上图为插件详情页实拍（深色主题）。改动即时生效，没有"保存"按钮——这些偏好存在本机浏览器里。
 
 | 项 | 默认 | 说明 |
 | --- | --- | --- |
@@ -129,7 +129,7 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 依赖 DSH 客户端的以下能力，DSH 若调整这些契约，插件可能需要跟着更新：
 
 - 服务：`uiSession`（`sessionStatus`）、`sessions`（会话列表行）、`uiWorkspace`（`openSession`）
-- 槽位：`settings.general.item`（设置 → 通用里的单条偏好行）
+- 槽位：`plugins.bundle.config`（插件详情页的配置区，按包名索引）
 - 浏览器能力：`Notification`、`AudioContext`、`IndexedDB`
 
 开发与验证环境：DSH Desktop（Windows，profile `desktop`，中文 / 英文界面）。插件未发布到 npm；已安装并确认插件行激活、两行设置注册到设置页，界面的实际渲染观感未做截图记录。
@@ -188,8 +188,8 @@ question) has its own sound: the built-in synthesized chime or your own audio
 file, with a switch to make repeats louder.
 
 Install from **Settings → Plugins → Add plugin** by pasting
-`https://github.com/ST0new/dsh-harness-orb`; the two preference rows then appear
-in **Settings → General**. Cloning the repository and picking the folder works
+`https://github.com/ST0new/dsh-harness-orb`; the settings then live on the
+plugin's own page. Cloning the repository and picking the folder works
 too, and that variant follows your local edits. Everything is stored locally in
 the browser (localStorage + IndexedDB)
 — nothing leaves the machine.

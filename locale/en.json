@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Attention reminders",
-    "description": "Chime and a system notification when a turn finishes or DSH is waiting for you, only while the window is in the background. Unhandled requests repeat after about 2 and 6 minutes; settings are in Settings > General.",
+    "description": "Chime and a system notification when a turn finishes or DSH is waiting for you, only while the window is in the background. Unhandled requests repeat after about 2 and 6 minutes; settings are on the plugin page.",
     "detail": "docs/DETAIL.md"
   }
 }
