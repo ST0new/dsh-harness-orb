@@ -118,6 +118,8 @@ window.__ModuleLoader__.load({
         soundStateDone: '完成',
         soundStateApproval: '待审批',
         soundStateQuestion: '待回答',
+        summaryOn: '提醒：开',
+        summaryOff: '提醒：关',
         soundNowDefaultFor: (state) => '当前（' + state + '）：内置合成铃音（无音频文件）',
         soundNowFor: (state, name) => '当前（' + state + '）：' + name,
         soundPick: '选择文件…',
@@ -155,6 +157,8 @@ window.__ModuleLoader__.load({
         soundStateDone: 'Finished',
         soundStateApproval: 'Approval',
         soundStateQuestion: 'Question',
+        summaryOn: 'Reminders: on',
+        summaryOff: 'Reminders: off',
         soundNowDefaultFor: (state) => 'Current (' + state + '): built-in synthesized chime (no audio file)',
         soundNowFor: (state, name) => 'Current (' + state + '): ' + name,
         soundPick: 'Choose file…',
@@ -193,6 +197,8 @@ window.__ModuleLoader__.load({
     for (const slot of SOUND_SLOTS) sounds[slot] = { buffer: undefined, name: '', gain: 1 }
     const soundWatchers = new Set()
     const copyWatchers = new Set()
+    /** Re-render hooks for the two places the same preferences render. */
+    const uiWatchers = new Set()
     /** sessionId -> { interactionKey, step, timer }, one live repeat chain per Session. */
     const escalations = new Map()
     let copy = COPY.en
@@ -765,19 +771,43 @@ window.__ModuleLoader__.load({
       }, [])
     }
 
+    /**
+     * Re-render when a preference changes anywhere: the same rows appear on the
+     * bundle page and in Settings > General, and both must show one state.
+     */
+    function useUiTick() {
+      const [, tick] = React.useState(0)
+      React.useEffect(() => {
+        const watcher = () => tick(value => value + 1)
+        uiWatchers.add(watcher)
+        return () => { uiWatchers.delete(watcher) }
+      }, [])
+    }
+
+    function notifyUi() {
+      uiWatchers.forEach((watcher) => {
+        try {
+          watcher()
+        } catch (_error) {
+          /* One listener's failure must not stop the others. */
+        }
+      })
+    }
+
     function Styles() {
       return h('style', null, STYLE)
     }
 
-    /** Settings > General row: the on/off switch. */
+    /** The on/off switch, shared by the bundle page and Settings > General. */
     function ReminderRow() {
       useLocaleTick()
-      const [enabled, setEnabled] = React.useState(settings.enabled)
+      useUiTick()
+      const enabled = settings.enabled
       const toggle = () => {
         const next = !settings.enabled
         settings.enabled = next
         writeFlag(STORAGE_KEY, next)
-        setEnabled(next)
+        notifyUi()
         unlockAudio()
         if (!next) {
           stopAllEscalations()
@@ -808,9 +838,10 @@ window.__ModuleLoader__.load({
     /** Settings > General row: one sound per state. */
     function SoundRow() {
       useLocaleTick()
+      useUiTick()
       const [slot, setSlotId] = React.useState('done')
       const [status, setStatus] = React.useState(null)
-      const [louder, setLouder] = React.useState(settings.escalateVolume)
+      const louder = settings.escalateVolume
       const [, refresh] = React.useState(0)
       const fileRef = React.useRef(null)
       React.useEffect(() => watchSound(() => refresh(value => value + 1)), [])
@@ -829,7 +860,7 @@ window.__ModuleLoader__.load({
         const next = !settings.escalateVolume
         settings.escalateVolume = next
         writeFlag(VOLUME_KEY, next)
-        setLouder(next)
+        notifyUi()
         unlockAudio()
         // Turning it on demonstrates the level the next repeat would use.
         if (next) previewSlot(slot, volumeFor(1))
@@ -946,6 +977,22 @@ window.__ModuleLoader__.load({
             }))))
     }
 
+    /**
+     * Plugin page: the same two rows on the bundle's own detail page, the seat
+     * `plugins.bundle.config` gives a bundle for its configuration. `summary`
+     * is the one-liner the same slot asks for elsewhere.
+     */
+    function BundleConfig(props) {
+      useLocaleTick()
+      useUiTick()
+      if (props && props.view === 'summary') {
+        return h('span', null, settings.enabled ? copy.summaryOn : copy.summaryOff)
+      }
+      return h('div', {
+        style: { display: 'flex', flexDirection: 'column', width: '100%' },
+      }, h(ReminderRow, { key: 'reminder' }), h(SoundRow, { key: 'sound' }))
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
@@ -966,6 +1013,12 @@ window.__ModuleLoader__.load({
           id: 'dsh-harness-orb-sound',
           order: 41,
         }, SoundRow))
+        // The bundle's own detail page: same preferences, so the plugin can be
+        // configured where the user reads about it as well as in Settings.
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: 'dsh-harness-orb',
+        }, BundleConfig))
         ctx.inject(['uiSession'], (scope) => {
           scope.effect(() => {
             const source = scope.uiSession && scope.uiSession.sessionStatus
