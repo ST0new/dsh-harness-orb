@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
 
     const COPY = {
       zh: {
-        rowTitle: '完成与等待提醒',
+        rowTitle: '铃声提醒',
         rowDescription: '回合跑完、或 DSH 在等你批准 / 回答时，只要窗口不在前台就响铃并弹出系统通知。',
         rowRepeatNote: '没人处理的审批 / 提问会在约 2 分钟、6 分钟后再各提醒一次；窗口一回到前台就停。',
         soundOnly: '系统通知不可用，目前只响铃。',
