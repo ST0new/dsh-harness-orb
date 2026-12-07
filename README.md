@@ -173,6 +173,10 @@ dsh-harness-orb/
 ├── locale/
 │   ├── zh.json        # 插件页显示的中文标题与描述
 │   └── en.json        # 英文
+├── docs/
+│   ├── DETAIL.zh.md   # 插件页描述与配置区之间的简短说明（刻意只写一两行）
+│   ├── DETAIL.md      # 英文
+│   └── images/        # README 用的截图
 └── README.md
 ```
 
