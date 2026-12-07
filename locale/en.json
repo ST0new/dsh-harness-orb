@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Attention reminders",
-    "description": "Chime and a system notification when a turn finishes or DSH is waiting for you, only while the window is in the background. Unhandled reminders keep repeating (about 2, 6, 14, 29, 59 minutes…) until you handle them or open that session; settings are on the plugin page.",
+    "description": "Chime and a system notification when a turn finishes or DSH is waiting for you, only while the window is in the background. Unhandled reminders keep repeating with gaps widening to a limit (15 minutes by default) until you handle them or open that session; daily quiet hours and a one-off pause are available. Settings are on the plugin page.",
     "detail": "docs/DETAIL.md"
   }
 }

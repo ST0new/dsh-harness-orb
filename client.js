@@ -33,6 +33,14 @@ window.__ModuleLoader__.load({
     /** Page-local switches; the reminder has no Host configuration. */
     const STORAGE_KEY = 'dsh-harness-orb.reminders'
     const VOLUME_KEY = 'dsh-harness-orb.repeat-volume'
+    /** Longest repeat gap, in minutes; persisted as a number. */
+    const GAP_KEY = 'dsh-harness-orb.max-gap'
+    /** Daily quiet window. */
+    const QUIET_KEY = 'dsh-harness-orb.quiet-daily'
+    const QUIET_FROM_KEY = 'dsh-harness-orb.quiet-from'
+    const QUIET_TO_KEY = 'dsh-harness-orb.quiet-to'
+    /** One-off pause: the stored value is the timestamp at which it ends. */
+    const SNOOZE_KEY = 'dsh-harness-orb.snooze-until'
     /** Gain per announcement stage: first, first repeat, last reminder. */
     const VOLUME_STEPS = [1, 1.5, 2]
     /** Tag prefix; kind and session keep two different reminders from replacing each other. */
@@ -40,12 +48,20 @@ window.__ModuleLoader__.load({
     /** Two reminders closer together than this share one chime. */
     const CHIME_GAP_MS = 350
     /**
-     * Gaps, in minutes, between repeats of one unhandled reminder: they widen to an
-     * hour and then stay there, so a reminder nobody handles keeps calling for as
-     * long as that stays true. A hidden window throttles timers, so these are floors
-     * rather than exact instants.
+     * Gaps, in minutes, between repeats of one unhandled reminder. They widen until
+     * they reach the user's longest-gap setting, then hold that rhythm for as long as
+     * the reminder stays unhandled. A hidden window throttles timers, so these are
+     * floors rather than exact instants.
      */
-    const REPEAT_GAPS = [2, 4, 8, 15, 30, 60]
+    const REPEAT_GAPS = [2, 4, 8, 15]
+    /** The widest repeat gap the user can pick, and the one a fresh install uses. */
+    const MAX_GAP_DEFAULT = 15
+    const MAX_GAP_CHOICES = [5, 10, 15, 30]
+    /** Daily quiet window, as minutes after midnight; start after end crosses midnight. */
+    const QUIET_FROM_DEFAULT = 22 * 60
+    const QUIET_TO_DEFAULT = 8 * 60
+    /** A one-off pause stores the instant it ends, so a sleep/restart keeps it. */
+    const SNOOZE_MORNING_HOUR = 8
     /** A replacement longer than this is cut here, so a song cannot ring for minutes. */
     const SOUND_MAX_SECONDS = 5
     /** A dismissed notification prompt must not be re-opened on every later click. */
@@ -56,6 +72,9 @@ window.__ModuleLoader__.load({
     const SOUND_MAX_BYTES = 4 * 1024 * 1024
     /** One configurable sound per reminder state. */
     const SOUND_SLOTS = ['done', 'approval', 'question']
+    /** Half-hour clock positions offered by the quiet-hour pickers. */
+    const TIME_OPTIONS = []
+    for (let minute = 0; minute < 24 * 60; minute += 30) TIME_OPTIONS.push(minute)
 
     const STYLE = [
       // Setting-Cell geometry, shared with the shipped preference rows this row
@@ -72,7 +91,9 @@ window.__ModuleLoader__.load({
       '.dsh-orb-desc[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }',
       '.dsh-orb-option { display: flex; align-items: center; gap: 8px; margin-top: 2px;',
       '  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
-      '.dsh-orb-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }',
+      '.dsh-orb-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto;',
+      '  flex-wrap: wrap; justify-content: flex-end; }',
+      '.dsh-orb-dash { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
       // A native select paints its own light box on Windows, which turns into
       // white-on-white once the theme makes the label light. Strip the native
       // appearance and give it the same pill geometry as the shipped preference
@@ -115,7 +136,7 @@ window.__ModuleLoader__.load({
       zh: {
         rowTitle: '铃声提醒',
         rowDescription: '回合跑完、或 DSH 在等你批准 / 回答时，只要窗口不在前台就响铃并弹出系统通知。',
-        rowRepeatNote: '没人处理的提醒会一直重复（约 2、6、14、29、59 分钟…，之后每小时一次），直到你处理它或打开那个会话。窗口在前台时不响；回到前台会重置节奏，但不会停。',
+        rowRepeatNote: '没人处理的提醒会一直重复，间隔逐步加长到上限（默认 15 分钟），直到你处理它或打开那条会话。窗口在前台时不响；回到前台会重置节奏，但不会停。',
         soundOnly: '系统通知不可用，目前只响铃。',
         soundTitle: '提醒提示音',
         soundSlotLabel: '提示音档位',
@@ -140,6 +161,25 @@ window.__ModuleLoader__.load({
         stillWaiting: '（仍在等你处理）',
         repeatSoundTitle: '再次提醒时加大音量',
         repeatSoundDesc: '第 2 次提醒用约 1.5 倍音量，之后用 2 倍，方便从别的声源里听出来；关掉则每次音量相同。',
+        gapTitle: '重复间隔上限',
+        gapDesc: '没处理的提醒会一直重复；间隔从 2 分钟起逐步加长，到达这里后按这个节奏重复。',
+        gapUnit: (minutes) => minutes + ' 分钟',
+        quietTitle: '免打扰',
+        quietDesc: '这段时间不响铃、不弹通知；正在追的提醒会保留，时段结束后继续。每日免打扰与临时暂停可以叠加。',
+        quietDaily: '每日免打扰',
+        quietDailyOff: '每日免打扰：关',
+        quietDailyOn: (from, to, nextDay) => '每日 ' + from + '–' + to + (nextDay ? '（次日）' : ''),
+        quietFromLabel: '每日免打扰开始时间',
+        quietToLabel: '每日免打扰结束时间',
+        quietSnoozeOff: '临时暂停：关',
+        quietSnoozeUntil: (time) => '已暂停到 ' + time,
+        quietSnoozePick: '临时暂停…',
+        quietSnooze30: '30 分钟',
+        quietSnooze60: '1 小时',
+        quietSnooze240: '4 小时',
+        quietSnoozeMorning: '到明天 08:00',
+        quietResume: '恢复提醒',
+        quietEqual: '开始和结束相同，等于没有免打扰',
         doneTitle: '回合完成',
         doneBody: (session) => '「' + session + '」这一轮已经跑完了。',
         approvalTitle: '等待你的批准',
@@ -154,7 +194,7 @@ window.__ModuleLoader__.load({
       en: {
         rowTitle: 'Turn and waiting reminders',
         rowDescription: 'When a turn finishes, or DSH is waiting for your approval or answer, chime and post a system notification whenever the window is in the background.',
-        rowRepeatNote: 'An unhandled reminder keeps repeating (about 2, 6, 14, 29, 59 minutes…, then hourly) until you handle it or open that session. Nothing rings while the window is in front; coming back restarts the gaps but does not stop them.',
+        rowRepeatNote: 'An unhandled reminder keeps repeating, with gaps widening to the limit (15 minutes by default), until you handle it or open that session. Nothing rings while the window is in front; coming back restarts the gaps but does not stop them.',
         soundOnly: 'No system notification available; chime only.',
         soundTitle: 'Reminder sound',
         soundSlotLabel: 'Reminder sound slot',
@@ -179,6 +219,25 @@ window.__ModuleLoader__.load({
         stillWaiting: ' (still waiting for you)',
         repeatSoundTitle: 'Louder on repeat reminders',
         repeatSoundDesc: 'The second reminder plays at about 1.5x volume and later ones at 2x so they cut through other sound; turn this off to keep every reminder at the same level.',
+        gapTitle: 'Longest repeat gap',
+        gapDesc: 'Unhandled reminders keep repeating; the gaps widen from 2 minutes and then hold this rhythm.',
+        gapUnit: (minutes) => minutes + ' min',
+        quietTitle: 'Quiet hours',
+        quietDesc: 'No chime or notification during these times; a reminder is kept and resumes when the quiet time ends. Daily quiet hours and a one-off pause combine.',
+        quietDaily: 'Daily quiet hours',
+        quietDailyOff: 'Daily quiet hours: off',
+        quietDailyOn: (from, to, nextDay) => 'Daily ' + from + '–' + to + (nextDay ? ' (next day)' : ''),
+        quietFromLabel: 'Daily quiet hours start',
+        quietToLabel: 'Daily quiet hours end',
+        quietSnoozeOff: 'Pause: off',
+        quietSnoozeUntil: (time) => 'Paused until ' + time,
+        quietSnoozePick: 'Pause…',
+        quietSnooze30: '30 minutes',
+        quietSnooze60: '1 hour',
+        quietSnooze240: '4 hours',
+        quietSnoozeMorning: 'Until tomorrow 08:00',
+        quietResume: 'Resume',
+        quietEqual: 'Start equals end, so nothing is quiet',
         doneTitle: 'Turn finished',
         doneBody: (session) => '"' + session + '" finished its turn.',
         approvalTitle: 'Waiting for your approval',
@@ -195,6 +254,11 @@ window.__ModuleLoader__.load({
     const settings = {
       enabled: readFlag(STORAGE_KEY, true),
       escalateVolume: readFlag(VOLUME_KEY, true),
+      maxGap: readNumber(GAP_KEY, MAX_GAP_DEFAULT, 5, 30),
+      quietDaily: readFlag(QUIET_KEY, false),
+      quietFrom: readMinuteOfDay(QUIET_FROM_KEY, QUIET_FROM_DEFAULT),
+      quietTo: readMinuteOfDay(QUIET_TO_KEY, QUIET_TO_DEFAULT),
+      snoozeUntil: readSnooze(SNOOZE_KEY),
     }
     /** One decoded sound per slot; an absent buffer means the synthesized chime. */
     const sounds = {}
@@ -212,6 +276,7 @@ window.__ModuleLoader__.load({
     let playing
     let permissionAttempts = 0
     let lastChimeAt = 0
+    let quietTimer
 
     function readFlag(key, fallback) {
       try {
@@ -220,6 +285,48 @@ window.__ModuleLoader__.load({
       } catch (_error) {
         return fallback
       }
+    }
+
+    function readValue(key) {
+      try {
+        return window.localStorage.getItem(key)
+      } catch (_error) {
+        return null
+      }
+    }
+
+    function writeValue(key, value) {
+      try {
+        window.localStorage.setItem(key, String(value))
+      } catch (_error) {
+        /* A blocked storage write only costs the preference across reloads. */
+      }
+    }
+
+    /** A stored number, kept inside a range so a hand-edited value cannot go wild. */
+    function readNumber(key, fallback, min, max) {
+      const raw = readValue(key)
+      if (raw === null) return fallback
+      const value = Number(raw)
+      if (!Number.isFinite(value)) return fallback
+      return Math.min(max, Math.max(min, Math.round(value)))
+    }
+
+    /** A clock position, as minutes after midnight. */
+    function readMinuteOfDay(key, fallback) {
+      const raw = readValue(key)
+      if (raw === null) return fallback
+      const value = Number(raw)
+      if (!Number.isFinite(value) || value < 0 || value >= 24 * 60) return fallback
+      return Math.round(value)
+    }
+
+    /** A pause that has already ended is no pause at all. */
+    function readSnooze(key) {
+      const raw = readValue(key)
+      const value = raw === null ? 0 : Number(raw)
+      if (!Number.isFinite(value) || value <= Date.now()) return 0
+      return value
     }
 
     function writeFlag(key, value) {
@@ -269,6 +376,93 @@ window.__ModuleLoader__.load({
       } catch (_error) {
         return true
       }
+    }
+
+    /* ------------------------------------------------------------------ quiet hours */
+
+    function minuteLabel(minutes) {
+      const hours = Math.floor(minutes / 60)
+      const rest = minutes % 60
+      return (hours < 10 ? '0' : '') + hours + ':' + (rest < 10 ? '0' : '') + rest
+    }
+
+    function minuteOfDayAt(instant) {
+      const date = new Date(instant)
+      return date.getHours() * 60 + date.getMinutes()
+    }
+
+    function timeLabelAt(instant) {
+      return minuteLabel(minuteOfDayAt(instant))
+    }
+
+    function quietAt(now) {
+      if (settings.snoozeUntil > now) return true
+      if (!settings.quietDaily || settings.quietFrom === settings.quietTo) return false
+      const minute = minuteOfDayAt(now)
+      return settings.quietFrom < settings.quietTo
+        ? minute >= settings.quietFrom && minute < settings.quietTo
+        : minute >= settings.quietFrom || minute < settings.quietTo
+    }
+
+    function quietNow() {
+      try {
+        return quietAt(Date.now())
+      } catch (_error) {
+        return false
+      }
+    }
+
+    /** The instant the current quiet stretch ends, or 0 when none is running. */
+    function quietEnd(now) {
+      if (settings.snoozeUntil > now) return settings.snoozeUntil
+      if (!settings.quietDaily || settings.quietFrom === settings.quietTo) return 0
+      const minute = minuteOfDayAt(now)
+      const inside = settings.quietFrom < settings.quietTo
+        ? minute >= settings.quietFrom && minute < settings.quietTo
+        : minute >= settings.quietFrom || minute < settings.quietTo
+      if (!inside) return 0
+      const end = new Date(now)
+      if (settings.quietFrom > settings.quietTo && minute >= settings.quietFrom) {
+        end.setDate(end.getDate() + 1)
+      }
+      end.setHours(0, 0, 0, 0)
+      end.setMinutes(settings.quietTo)
+      return end.getTime()
+    }
+
+    /** Tomorrow's 08:00: the natural end of a "do not wake me" pause. */
+    function nextMorning() {
+      const target = new Date(Date.now())
+      target.setHours(SNOOZE_MORNING_HOUR, 0, 0, 0)
+      if (target.getTime() <= Date.now()) target.setDate(target.getDate() + 1)
+      return target.getTime()
+    }
+
+    function clearQuietWatch() {
+      if (quietTimer === undefined) return
+      try {
+        clearTimeout(quietTimer)
+      } catch (_error) {
+        /* A timer that already fired needs no clear. */
+      }
+      quietTimer = undefined
+    }
+
+    /**
+     * When the quiet time ends, the reminders that were waiting through it must not
+     * wait out a full gap: the chains restart at the shortest gap. Timers in a hidden
+     * window are throttled, so the wake is capped at six hours and re-armed.
+     */
+    function scheduleQuietWatch() {
+      clearQuietWatch()
+      const now = Date.now()
+      const end = quietEnd(now)
+      if (end <= now) return
+      quietTimer = setTimeout(() => {
+        quietTimer = undefined
+        if (!quietNow()) restartChases()
+        scheduleQuietWatch()
+      }, Math.min(end - now + 500, 6 * 60 * 60 * 1000))
     }
 
     function audioContext() {
@@ -501,6 +695,7 @@ window.__ModuleLoader__.load({
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, interaction, note, volume) {
       if (!worthCallingAway()) return
+      if (quietNow()) return
       playChime(kind, volume)
       const label = sessionLabel(sessionId)
       const reveal = () => revealSession(sessionId)
@@ -548,7 +743,8 @@ window.__ModuleLoader__.load({
     }
 
     function chaseGap(step) {
-      const minutes = REPEAT_GAPS[Math.min(step, REPEAT_GAPS.length - 1)]
+      const base = REPEAT_GAPS[Math.min(step, REPEAT_GAPS.length - 1)]
+      const minutes = Math.min(base, settings.maxGap)
       return minutes * 60 * 1000
     }
 
@@ -1051,10 +1247,158 @@ window.__ModuleLoader__.load({
             }))))
     }
 
+    /** The shared chevron of every themed select on the page. */
+    function chevron() {
+      return h('span', { className: 'dsh-orb-chevron', 'aria-hidden': true },
+        h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, focusable: 'false' },
+          h('path', {
+            d: 'M4 6.5 L8 10.5 L12 6.5',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.6,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          })))
+    }
+
+    /** Bundle page row: how wide the repeat gaps may become. */
+    function IntervalRow() {
+      useLocaleTick()
+      useUiTick()
+      const pick = (event) => {
+        const next = Number(event.target.value)
+        if (!Number.isFinite(next)) return
+        settings.maxGap = Math.min(30, Math.max(5, Math.round(next)))
+        writeValue(GAP_KEY, settings.maxGap)
+        notifyUi()
+      }
+      return h('div', { className: 'dsh-orb-row' },
+        h('div', { key: 'text', className: 'dsh-orb-text' },
+          h('div', { className: 'dsh-orb-title' }, copy.gapTitle),
+          h('div', { className: 'dsh-orb-desc' }, copy.gapDesc)),
+        h('div', { key: 'actions', className: 'dsh-orb-actions' },
+          h('span', { className: 'dsh-orb-select-wrap' },
+            h('select', {
+              className: 'dsh-orb-select',
+              value: String(settings.maxGap),
+              'aria-label': copy.gapTitle,
+              onChange: pick,
+            }, MAX_GAP_CHOICES.map(minutes => h('option', {
+              key: minutes,
+              value: String(minutes),
+            }, copy.gapUnit(minutes)))),
+            chevron())))
+    }
+
     /**
-     * Plugin page: the same two rows on the bundle's own detail page, the seat
-     * `plugins.bundle.config` gives a bundle for its configuration. `summary`
-     * is the one-liner the same slot asks for elsewhere.
+     * Bundle page row: a recurring daily window plus a one-off pause. Both only
+     * silence the chime and the notification; the repeat chains keep running, and
+     * the quiet-end watchdog restarts them at the shortest gap.
+     */
+    function QuietRow() {
+      useLocaleTick()
+      useUiTick()
+      const snoozed = settings.snoozeUntil > Date.now()
+      const toggleDaily = () => {
+        settings.quietDaily = !settings.quietDaily
+        writeFlag(QUIET_KEY, settings.quietDaily)
+        notifyUi()
+        scheduleQuietWatch()
+      }
+      const pickTime = (side) => (event) => {
+        const next = Number(event.target.value)
+        if (!Number.isFinite(next) || next < 0 || next >= 24 * 60) return
+        settings[side] = Math.round(next)
+        writeValue(side === 'quietFrom' ? QUIET_FROM_KEY : QUIET_TO_KEY, settings[side])
+        notifyUi()
+        scheduleQuietWatch()
+      }
+      const pickSnooze = (event) => {
+        const value = event.target.value
+        if (value === '') return
+        const until = value === 'morning'
+          ? nextMorning()
+          : Date.now() + Number(value) * 60 * 1000
+        if (Number.isFinite(until) && until > Date.now()) {
+          settings.snoozeUntil = until
+          writeValue(SNOOZE_KEY, until)
+          scheduleQuietWatch()
+        }
+        notifyUi()
+        event.target.value = ''
+      }
+      const resume = () => {
+        settings.snoozeUntil = 0
+        writeValue(SNOOZE_KEY, 0)
+        notifyUi()
+        scheduleQuietWatch()
+      }
+      const status = []
+      if (settings.quietDaily) {
+        status.push(settings.quietFrom === settings.quietTo
+          ? copy.quietEqual
+          : copy.quietDailyOn(minuteLabel(settings.quietFrom), minuteLabel(settings.quietTo), settings.quietFrom > settings.quietTo))
+      } else {
+        status.push(copy.quietDailyOff)
+      }
+      status.push(snoozed ? copy.quietSnoozeUntil(timeLabelAt(settings.snoozeUntil)) : copy.quietSnoozeOff)
+      const clockSelect = (side, label) => h('span', { key: side, className: 'dsh-orb-select-wrap' },
+        h('select', {
+          className: 'dsh-orb-select',
+          value: String(settings[side]),
+          'aria-label': label,
+          onChange: pickTime(side),
+        }, TIME_OPTIONS.map(minute => h('option', {
+          key: minute,
+          value: String(minute),
+        }, minuteLabel(minute)))),
+        chevron())
+      return h('div', { className: 'dsh-orb-row' },
+        h('div', { key: 'text', className: 'dsh-orb-text' },
+          h('div', { className: 'dsh-orb-title' }, copy.quietTitle),
+          h('div', { className: 'dsh-orb-desc' }, copy.quietDesc),
+          h('div', { className: 'dsh-orb-desc' }, status.join(' · '))),
+        h('div', { key: 'actions', className: 'dsh-orb-actions' },
+          h('button', {
+            key: 'daily',
+            type: 'button',
+            className: 'dsh-orb-switch',
+            role: 'switch',
+            'aria-checked': settings.quietDaily,
+            'aria-label': copy.quietDaily,
+            title: copy.quietDaily,
+            onClick: toggleDaily,
+          }, h('span', { className: 'dsh-orb-knob' })),
+          settings.quietDaily ? clockSelect('quietFrom', copy.quietFromLabel) : null,
+          settings.quietDaily ? h('span', { key: 'dash', className: 'dsh-orb-dash', 'aria-hidden': true }, '–') : null,
+          settings.quietDaily ? clockSelect('quietTo', copy.quietToLabel) : null,
+          h('span', { key: 'snooze', className: 'dsh-orb-select-wrap' },
+            h('select', {
+              className: 'dsh-orb-select',
+              value: '',
+              'aria-label': copy.quietSnoozePick,
+              onChange: pickSnooze,
+            },
+            h('option', { value: '' }, copy.quietSnoozePick),
+            h('option', { value: '30' }, copy.quietSnooze30),
+            h('option', { value: '60' }, copy.quietSnooze60),
+            h('option', { value: '240' }, copy.quietSnooze240),
+            h('option', { value: 'morning' }, copy.quietSnoozeMorning)),
+            chevron()),
+          snoozed
+            ? h('button', {
+              key: 'resume',
+              className: 'dsh-orb-action',
+              type: 'button',
+              onClick: resume,
+            }, copy.quietResume)
+            : null))
+    }
+
+    /**
+     * Plugin page: the configuration rows on the bundle's own detail page, the seat
+     * `plugins.bundle.config` gives a bundle for its configuration. `summary` is the
+     * one-liner the same slot asks for elsewhere.
      */
     function BundleConfig(props) {
       useLocaleTick()
@@ -1064,7 +1408,11 @@ window.__ModuleLoader__.load({
       }
       return h('div', {
         style: { display: 'flex', flexDirection: 'column', width: '100%' },
-      }, h(ReminderRow, { key: 'reminder' }), h(SoundRow, { key: 'sound' }))
+      },
+      h(ReminderRow, { key: 'reminder' }),
+      h(IntervalRow, { key: 'interval' }),
+      h(QuietRow, { key: 'quiet' }),
+      h(SoundRow, { key: 'sound' }))
     }
 
     return {
@@ -1140,7 +1488,11 @@ window.__ModuleLoader__.load({
             window.removeEventListener('keydown', unlock, true)
           }
         }, 'dsh-harness-orb: audio unlock')
+        // A quiet stretch that is already running when the page opens must end on
+        // time too, not only when a setting is touched.
+        scheduleQuietWatch()
         ctx.effect(() => () => {
+          clearQuietWatch()
           forgetAllChases()
           stopPlaying()
           const context = audio
