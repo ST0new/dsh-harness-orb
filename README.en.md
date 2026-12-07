@@ -1,0 +1,204 @@
+# Attention reminders for DSH · dsh-harness-orb
+
+English | [中文](README.md)
+
+![Icon](icon.svg)
+
+A reminder plugin for DeepSeek Harness that **actually calls you back**: when a turn finishes, or when DSH is waiting for your approval or answer, it plays a chime and posts a system notification — but only while the window is in the background.
+
+The green or amber dot in the sidebar is useful only when you happen to look back at the screen. This plugin gets you back from whatever else you are doing.
+
+> 📖 **About 5 minutes to read** (~2,200 words). If you only want to install and configure it, read "Install" and "Configuration" — about a minute.
+
+---
+
+## Features
+
+- **Two moments that trigger a reminder**
+  - A turn finishes (including the session you are currently viewing);
+  - DSH is waiting for you — tool approvals, agent questions, and any other interaction that needs your confirmation.
+- **Only reminds while the window is in the background**, so it does not interrupt you while you are watching the screen.
+- **The notification names the session**; clicking it brings the window forward and opens that session.
+- **No limit on repeats**: an unhandled reminder keeps repeating, with gaps widening from 2 minutes up to the limit (15 minutes by default) and then holding that rhythm until you handle it or open that session. Seeing it and walking away still gets you called back.
+- **The longest gap is configurable**: 5 / 10 / 15 / 30 minutes, 15 by default.
+- **Quiet hours**: a fixed window each day, and a one-off pause of 30 minutes / 1 hour / 4 hours / until tomorrow morning. Nothing rings during quiet time; the reminder is not dropped and resumes when the quiet time ends.
+- **Closing and reopening does not silence it**: on startup, reminders that are still waiting (unanswered requests, "finished" turns still unread in the sidebar) are adopted and chased on the same rhythm.
+- **Three independent sounds**, one per state (finished / approval / question): the built-in chime, or your own audio file.
+- **Louder on repeats**: about 1.5x on the second reminder and 2x afterwards, with a switch to turn it off.
+
+## Install
+
+Requires **DeepSeek Harness Desktop** (or a DSH with the Web GUI). This plugin is a DSH bundle with one Host row and one browser module; there is **no build step** and it is **not published to npm**.
+
+```mermaid
+flowchart LR
+    A["1. Copy the repo URL"] --> B["2. Settings → Plugins"] --> C["3. Add plugin"] --> D["4. Paste the URL and install"] --> E["5. Enable"] --> F["6. Configure on the plugin page"]
+```
+
+### Option 1: paste the repository URL (recommended)
+
+1. Copy this repository's URL: `https://github.com/ST0new/dsh-harness-orb`
+2. Open DSH → **Settings → Plugins** → **Add plugin**
+3. Paste the URL into the install field and confirm (this clones the repository over git into the current profile, so it needs network access)
+4. Enable the plugin on the plugin page; open it and the settings area below the description is where it is configured
+
+> The install dialog itself uses a repository URL such as `https://github.com/author/dsh-plugin` as its example, so pasting this repository's link is enough — no manual `git clone` needed.
+
+### Option 2: a local folder (for editing the code)
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/ST0new/dsh-harness-orb.git
+   ```
+
+2. **Settings → Plugins → Add plugin** → pick that folder.
+3. Enable it and configure it on the plugin's own detail page, as above.
+
+> This option **links** the folder into the profile, so later `git pull` changes take effect directly — switching the plugin off and on again on the plugin page reloads the browser module without restarting the app.
+
+### Updating
+
+When installed from the repository URL, the plugin page offers an **update** entry for this plugin (reinstall from the repository's latest commit). If there is no update entry, remove the plugin and add it again.
+
+After installing, if the system notification does not appear the first time a reminder fires, check the system/app **notification permission**; when permission is unavailable the plugin still chimes.
+
+## Configuration
+
+The settings live on **the plugin's own detail page** (Settings → Plugins → open this plugin), below the description, in four rows:
+
+![Reminder settings on the plugin detail page: the on/off switch, the longest repeat gap, quiet hours (daily switch plus start/end times and a one-off pause), the reminder sound (slot / Choose file / Preview / Use default) and "Louder on repeat reminders"](docs/images/plugin-config.png)
+
+> Screenshot of the plugin detail page (dark theme, v1.2.0). Changes apply immediately, with no Save button — the preferences stay in this browser.
+
+| Where | Control | Default | Notes |
+| --- | --- | --- | --- |
+| Turn and waiting reminders | Switch | On | Master switch; turning it on plays one preview and asks for notification permission when needed |
+| Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; the widening gaps hold at this value |
+| Quiet hours | Switch | Off | Daily quiet hours; turning it on adds the start/end dropdowns |
+| Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (48 options from 00:00 to 23:30); a start after the end crosses midnight |
+| Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
+| Reminder sound | Dropdown | Finished | Switches the slot (Finished / Approval / Question); each slot stores its own source |
+| Choose file… | Button | — | Replaces the current slot's source with an audio file and previews it at once |
+| Preview | Button | — | Plays the current slot once, at the current volume setting |
+| Use default | Button | — | Appears only when the current slot has a custom file; returns it to the built-in chime |
+| Louder on repeat reminders | Switch | On | The second reminder plays at about 1.5x and later ones at 2x; turn it off to keep every reminder at the same level |
+
+The quiet-hours row shows a live status summary, such as "Daily quiet hours: off · Pause: off" or "Daily 22:00–08:00 (next day) · Paused until 23:40" — so you can tell at a glance when it will go quiet even outside the quiet window.
+
+How a custom sound is handled:
+
+- Any format the browser can decode (mp3 / wav / ogg / m4a); 4 MB per file;
+- Only the first 5 seconds play, so a wrongly picked song does not ring for minutes on every reminder;
+- Volume is peak-normalized to the level of the built-in chime, so a loud file does not blow out your ears;
+- A new reminder cuts off the previous playback instead of stacking;
+- A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
+
+## Behavior
+
+**How it detects**: it reads `uiSession.sessionStatus` — the same per-session status the sidebar dots are drawn from, with `running` / `pendingInteraction` / `completionUnread` — and fires on the edges. The Host pushes this status over the page's existing connection, so this is **not polling**: a hidden window throttles timers, but push updates are not affected.
+
+| Status change | Behavior |
+| --- | --- |
+| A new `pendingInteraction` request appears | Remind once, then repeat continuously |
+| `running` goes from true to false | Remind once (turn finished); repeat while the sidebar shows it unread |
+| `completionUnread` goes from false to true | Remind once, then repeat until you open that session |
+| The request is answered / replaced, the unread flag clears (session opened), or the master switch is turned off | No reminder, and the repeats for that session stop |
+| The window comes back to the front | Nothing rings; the repeat rhythm resets to the shortest gap and returns once you walk away |
+| Inside a quiet window | No chime, no notification; the repeat chain keeps running and resumes at the shortest gap when the window ends |
+
+```mermaid
+flowchart TD
+    Start["Turn ends or a request appears"] --> First["First reminder (window in the background, outside quiet time)"]
+    First --> Check{"Handled?"}
+    Check -- Handled / session opened --> Stop["Stop"]
+    Check -- Not handled --> Gap["2 → 4 → 8 → limit (15 min by default),<br/>then repeat at that rhythm"]
+    Gap --> Check
+    Check -- Quiet time --> Hold["Silent, reminder kept"]
+    Hold --> Gap
+```
+
+**When a repeat chain stops** (whichever comes first): you handle the request, you open that session (the unread flag clears), it is replaced by a new request in the same session, the master switch is turned off, or the page closes / the plugin unloads. **Coming back to the window does not stop it** — it only resets the gap to 2 minutes, so looking at it once, walking away without handling it, means another chime 2 minutes later.
+
+**Quiet hours**: the fixed daily window (a start after the end crosses midnight — 22:00–08:00 covers the whole night) and the one-off pause (30 minutes / 1 hour / 4 hours / until tomorrow 08:00) both mute the chime and notification but **do not drop the reminder** — the repeat chains keep running; the moment the quiet time ends, the rhythm resets to 2 minutes, so you never wait out a full 15 minutes after quiet hours. If the page is reopened while still inside quiet time, the end-of-window wake-up is re-armed too.
+
+**Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; if the window opens in the background, they ring at once. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
+
+**Front-window check**: `document.hidden || !document.hasFocus()`.
+
+## Data and privacy
+
+Everything stays in **this browser origin on this machine** — nothing is uploaded or sent to any service:
+
+| What | Where | Key |
+| --- | --- | --- |
+| Master switch | `localStorage` | `dsh-harness-orb.reminders` |
+| Louder repeats | `localStorage` | `dsh-harness-orb.repeat-volume` |
+| Longest repeat gap | `localStorage` | `dsh-harness-orb.max-gap` |
+| Daily quiet hours (switch / start / end) | `localStorage` | `dsh-harness-orb.quiet-daily` / `.quiet-from` / `.quiet-to` |
+| End of the one-off pause | `localStorage` | `dsh-harness-orb.snooze-until` |
+| The three slots' custom sounds | `IndexedDB` database `dsh-harness-orb` → store `sounds` | `done` / `approval` / `question` |
+
+The DSH Desktop window origin is `dsh-app://app` (not a random port), so these preferences survive app restarts; opening `127.0.0.1:<port>` in a browser is a different origin with separate preferences.
+
+The plugin does not read file contents, does not use the network, and does not write to the profile configuration.
+
+## Compatibility
+
+It depends on these DSH client contracts; if DSH changes them, the plugin may need to follow:
+
+- Services: `uiSession` (`sessionStatus`), `sessions` (session list rows), `uiWorkspace` (`openSession`)
+- Slot: `plugins.bundle.config` (the configuration seat on the plugin detail page, keyed by package name)
+- Browser capabilities: `Notification`, `AudioContext`, `IndexedDB`
+
+Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / English UI). The plugin is not published to npm; it has been installed and confirmed that the plugin row activates and the configuration area renders on the plugin detail page. The repeat-chain timing was verified step by step with a fake-clock script (silent in front, repeats at 2/4/8/limit minutes after walking away, stopping on handling or opening the session, rhythm reset on returning to the front, takeover on reopen, muting during quiet time and resuming when it ends, the gap limit taking effect), but it has not been timed manually for long stretches on a real machine.
+
+## Known limitations
+
+- **Nothing rings while the app is closed**: no process is running. Reopening takes over the reminders that are still waiting and restarts the timing from that point.
+- **A hidden window can delay repeats**: the repeat chain depends on page timers, and a long-hidden window gets throttled, so the 2-minute repeat may arrive a minute or two late; the quiet-hours wake-up can also be about a minute late.
+- **Quiet hours do not interrupt a running turn**: they only mute reminders; they do not pause the session or its tool calls.
+- **The session you are currently viewing** rings once when it finishes and does not enter the repeat chain — DSH only marks stops outside the main view as unread, so there is no "unhandled" state to track, and no dot is left in the sidebar.
+- **System notifications need permission**: without it only the chime remains, and the switch row's description says so; the permission prompt is asked at most twice, never on every click.
+- **Subagents and sessions not listed in the sidebar** are not reminded about.
+- A custom sound shows its **file name**: browsers do not expose the full path for security, and the file content is stored in IndexedDB on this machine.
+
+## Uninstall
+
+Settings → Plugins → remove this plugin (or turn off the switch). The configuration area disappears with it; saved preferences stay in the browser and work again after reinstalling.
+
+## Repository layout
+
+```
+dsh-harness-orb/
+├── client.js          # Browser half: detection, chime, notification, settings rows (all the logic)
+├── index.js           # Host half: empty, just so the bundle has an active row
+├── cordis.patch.yml   # Loader patch: inserts the dsh-harness-orb row
+├── package.json       # Package declaration and the dsh.bundle / dsh.client manifest
+├── icon.svg           # Plugin icon
+├── LICENSE            # MIT
+├── locale/
+│   ├── zh.json        # Chinese title and description shown on the plugin page
+│   └── en.json        # English
+├── docs/
+│   ├── DETAIL.zh.md   # Short note between the plugin description and settings (deliberately one or two lines)
+│   ├── DETAIL.md      # English
+│   └── images/        # Screenshots used by the README
+├── README.md          # Chinese
+├── README.en.md       # This file
+```
+
+## Development
+
+- No build step: `client.js` is the final artifact, loaded directly by DSH's client module loader; publishing is pushing to `main`.
+- For local development, install with **Option 2 (local folder)**: the folder is linked into the profile, so after editing a file, switch the plugin off and on again and the page loads the new code.
+- The chimes are synthesized with WebAudio oscillators — no audio assets; the three patterns live in `playSynth()`, and the repeat volume steps are `VOLUME_STEPS = [1, 1.5, 2]`.
+- The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
+- Quiet-hours detection and the end-of-quiet wake-up live in `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`: `quietAt` checks both the daily window and the one-off pause, and the wake-up resets the chains to the shortest gap.
+- Installing/upgrading is done by DSH's plugin installer (`pnpm` cloning over git); no build artifacts are committed.
+
+## License
+
+[MIT](LICENSE) © 2026 ST0new
+
+Free to use, modify, distribute and relicense, as long as the copyright and license notice are kept.

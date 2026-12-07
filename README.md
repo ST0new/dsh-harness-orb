@@ -1,12 +1,14 @@
 # DSH 铃声提醒 · dsh-harness-orb
 
+[English](README.en.md) | 中文
+
 ![图标](icon.svg)
 
 给 DeepSeek Harness 加一道**真的会喊你**的提醒：回合跑完、或者 DSH 正在等你批准 / 回答时，只要窗口不在前台，就响铃并弹出系统通知。
 
 侧栏那个绿点 / 橙点只有在你回头看屏幕时才有用。这个插件负责把你从别的应用里叫回来。
 
-> 📖 **全文约 5 分钟读完**（正文约 2000 字）。只想知道怎么装、怎么配，直接看「安装」和「配置」两节，约 1 分钟。
+> 📖 **全文约 5 分钟读完**（正文约 2200 字）。只想知道怎么装、怎么配，直接看「安装」和「配置」两节，约 1 分钟。
 
 ---
 
@@ -63,21 +65,26 @@ flowchart LR
 
 ## 配置
 
-配置就在**插件自己的详情页**里（设置 → 插件 → 点开本插件），位于描述下方：
+配置就在**插件自己的详情页**里（设置 → 插件 → 点开本插件），位于描述下方，共四行：
 
-![插件详情页里的提醒设置：提醒开关、提示音档位与"选择文件/试听/恢复默认"、以及"再次提醒时加大音量"](docs/images/plugin-config.png)
+![插件详情页里的提醒设置：铃声提醒总开关、重复间隔上限、免打扰（每日开关 + 起止时间 + 临时暂停）、提醒提示音（档位 / 选择文件 / 试听 / 恢复默认）与"再次提醒时加大音量"](docs/images/plugin-config.png)
 
-> 上图为插件详情页实拍（深色主题）。改动即时生效，没有"保存"按钮——这些偏好存在本机浏览器里。
+> 上图为插件详情页实拍（深色主题，v1.2.0）。改动即时生效，没有"保存"按钮——这些偏好存在本机浏览器里。
 
-| 项 | 默认 | 说明 |
-| --- | --- | --- |
-| 铃声提醒 | 开 | 总开关；打开时会试听一次 |
-| 重复间隔上限 | 15 分钟 | 5 / 10 / 15 / 30 分钟；重复间隔逐步加长到此值后保持不变 |
-| 免打扰 | 关 | 每日固定时段（默认 22:00–08:00，可跨午夜）与临时暂停（30 分钟 / 1 小时 / 4 小时 / 到明天 08:00）可叠加 |
-| 提示音档位 | 完成 | 下拉切换「完成 / 待审批 / 待回答」，每个档位各自保存音源 |
-| 选择文件… | — | 选一个音频文件替换当前档位的音源，选完立即试听 |
-| 恢复默认 | — | 把当前档位退回内置合成铃音（仅在该档有自定义文件时出现） |
-| 再次提醒时加大音量 | 开 | 第 2 次提醒按约 1.5 倍、之后按 2 倍音量播放；关闭则每次音量相同 |
+| 位置 | 控件 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| 铃声提醒 | 开关 | 开 | 总开关；打开时会试听一次，并（在需要时）请求通知权限 |
+| 重复间隔上限 | 下拉 | 15 分钟 | 5 / 10 / 15 / 30 分钟；重复间隔逐步加长到此值后保持不变 |
+| 免打扰 | 开关 | 关 | 每日免打扰；打开后这一行会多出起止时间两个下拉 |
+| 每日免打扰时段 | 两个下拉 | 22:00–08:00 | 半小时一档（00:00 到 23:30 共 48 个选项），开始晚于结束表示跨午夜 |
+| 临时暂停 | 下拉 | 关 | 30 分钟 / 1 小时 / 4 小时 / 到明天 08:00；暂停中会多出「恢复提醒」按钮 |
+| 提醒提示音 | 下拉 | 完成 | 档位切换「完成 / 待审批 / 待回答」，每个档位各自保存音源 |
+| 选择文件… | 按钮 | — | 选一个音频文件替换当前档位的音源，选完立即试听 |
+| 试听 | 按钮 | — | 按当前档位与当前音量设置播放一次 |
+| 恢复默认 | 按钮 | — | 仅在当前档位有自定义文件时出现，退回内置合成铃音 |
+| 再次提醒时加大音量 | 开关 | 开 | 第 2 次提醒按约 1.5 倍、之后按 2 倍音量播放；关闭则每次音量相同 |
+
+免打扰那一行会实时显示当前状态摘要，例如「每日免打扰：关 · 临时暂停：关」，或「每日 22:00–08:00（次日）· 已暂停到 23:40」——即使当前不在免打扰时段，也能一眼看出它会从什么时候开始静音。
 
 自定义音源的处理方式：
 
@@ -177,7 +184,8 @@ dsh-harness-orb/
 │   ├── DETAIL.zh.md   # 插件页描述与配置区之间的简短说明（刻意只写一两行）
 │   ├── DETAIL.md      # 英文
 │   └── images/        # README 用的截图
-└── README.md
+├── README.md          # 本文件（中文）
+├── README.en.md       # 英文版
 ```
 
 ## 开发
@@ -188,40 +196,6 @@ dsh-harness-orb/
 - 重复提醒的间隔是 `REPEAT_GAPS = [2, 4, 8, 15]`（分钟，相对上一次提醒），实际取 `min(该档, settings.maxGap)`，所以上限 15 分钟时是 2、4、8、15、15…，上限 5 分钟时是 2、4、5、5…；`MAX_GAP_CHOICES` 决定下拉里可选的档位。
 - 免打扰的判定与结束唤醒在 `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`：`quietAt` 同时看每日时段与临时暂停，结束唤醒会把重复链重置到最短间隔。
 - 安装/升级由 DSH 的插件安装器完成（`pnpm` 通过 git 克隆），仓库里不需要提交任何构建产物。
-
----
-
-## English summary
-
-A reminder plugin for DeepSeek Harness: when a turn finishes, or when DSH is
-waiting for your approval or answer, it plays a chime and posts a system
-notification — but only while the window is in the background. The notification
-names the session, and clicking it focuses the window and opens that session.
-
-An unhandled reminder keeps repeating — gaps widen 2, 4, 8, 15 minutes and then
-hold at the limit (15 minutes by default, configurable) — until you handle it or
-open that session. It stops when the request is answered, the session is opened,
-or reminders are turned off; coming back to the window only restarts the gaps, so
-looking at the dot once is not enough to silence it. Daily quiet hours (a window
-that may cross midnight) and a one-off pause (30 minutes, 1/4 hours, or until
-08:00) silence the chime and notification without dropping the reminder; the
-chains restart at the shortest gap when the quiet time ends. A reminder that was
-already waiting when the page opened is taken over, so quitting and reopening the
-app does not silence it. Each state (finished / approval / question) has its own
-sound: the built-in synthesized chime or your own audio file, with a switch to
-make repeats louder.
-
-Install from **Settings → Plugins → Add plugin** by pasting
-`https://github.com/ST0new/dsh-harness-orb`; the settings then live on the
-plugin's own page. Cloning the repository and picking the folder works
-too, and that variant follows your local edits. Everything is stored locally in
-the browser (localStorage + IndexedDB)
-— nothing leaves the machine.
-
-Limitations: nothing rings while the app is closed; a heavily throttled
-background window can delay a repeat by a minute or two; the session you are
-currently viewing is announced once but is not chased, because DSH only marks
-non-viewed sessions as unread.
 
 ## 许可证
 
