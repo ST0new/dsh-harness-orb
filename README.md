@@ -17,10 +17,10 @@
   - DSH 正在等你——工具审批、智能体提问，以及其它需要你确认的交互。
 - **只在窗口不在前台时提醒**，不打扰你正在盯着屏幕的时刻。
 - **通知带会话名**，点击通知会切回窗口并直接打开那条会话。
-- **重复提醒**：没人处理的审批 / 提问会在约 2 分钟、6 分钟后再各提醒一次，此后停止。
-- **关闭再打开不会失效**：重开应用时，仍在等待的请求会被接管，继续按上面的节奏催。
+- **重复提醒没有次数上限**：没人处理的提醒会一直重复——约 2、6、14、29、59 分钟，之后每小时一次，直到你处理它或打开那条会话。你看到了但走开，也照样会被叫回来。
+- **关闭再打开不会失效**：重开应用时，仍在等待的提醒（未处理的请求、侧栏里还没读的"跑完"）会被接管，继续按上面的节奏催。
 - **三档独立提示音**：完成 / 待审批 / 待回答各一套，可用内置铃音，也可换成自己的音频文件。
-- **重复提醒可加大音量**：第 2、3 次分别约 1.5 倍、2 倍，可开关。
+- **重复提醒可加大音量**：第 2 次约 1.5 倍、之后 2 倍，可开关。
 
 ## 安装
 
@@ -73,7 +73,7 @@ flowchart LR
 | 提示音档位 | 完成 | 下拉切换「完成 / 待审批 / 待回答」，每个档位各自保存音源 |
 | 选择文件… | — | 选一个音频文件替换当前档位的音源，选完立即试听 |
 | 恢复默认 | — | 把当前档位退回内置合成铃音（仅在该档有自定义文件时出现） |
-| 再次提醒时加大音量 | 开 | 第 2、3 次提醒按约 1.5 倍、2 倍音量播放；关闭则每次音量相同 |
+| 再次提醒时加大音量 | 开 | 第 2 次提醒按约 1.5 倍、之后按 2 倍音量播放；关闭则每次音量相同 |
 
 自定义音源的处理方式：
 
@@ -89,26 +89,24 @@ flowchart LR
 
 | 状态变化 | 行为 |
 | --- | --- |
-| `pendingInteraction` 出现新请求 | 提醒一次，随后进入 2 / 6 分钟重复链 |
-| `running` 由真变假 | 提醒一次（回合完成） |
-| `completionUnread` 由假变真 | 提醒一次（不在当前视图里的会话跑完了） |
-| 请求被回答 / 被替换 / 状态稳定 | 不提醒，并终止该会话的重复链 |
+| `pendingInteraction` 出现新请求 | 提醒一次，并进入持续重复 |
+| `running` 由真变假 | 提醒一次（回合完成）；侧栏显示未读时继续重复 |
+| `completionUnread` 由假变真 | 提醒一次，并持续重复直到你打开那条会话 |
+| 请求被回答 / 被替换、未读被清除（打开了会话）、关闭总开关 | 不提醒，并停止该会话的重复 |
+| 窗口回到前台 | 不响；重复节奏重置为最短间隔，走开后再响 |
 
 ```mermaid
 flowchart TD
     Start["回合结束 或 出现待处理请求"] --> First["首次提醒（仅当窗口不在前台）"]
     First --> Check{"你处理了吗？"}
-    Check -- 已处理 / 回到前台 --> Stop["停止，不再提醒"]
-    Check -- 还没处理，仍在后台 --> Second["约 2 分钟后：再次提醒（音量 ×1.5）"]
-    Second --> Check2{"你处理了吗？"}
-    Check2 -- 已处理 / 回到前台 --> Stop
-    Check2 -- 还没处理，仍在后台 --> Third["再过约 4 分钟：最后一次提醒（音量 ×2）"]
-    Third --> Stop
+    Check -- 已处理 / 打开会话 --> Stop["停止"]
+    Check -- 还没处理 --> Repeat["约 2 / 6 / 14 / 29 / 59 分钟后再次提醒<br/>之后每小时一次，音量最高 ×2"]
+    Repeat --> Check
 ```
 
-**重复链的终止条件**（任一满足立即停）：你处理了这条请求、它被同一会话的新请求替换、关闭总开关、窗口回到前台、页面关闭或插件卸载。
+**重复链的终止条件**（任一满足立即停）：你处理了这条请求、打开了那条会话（未读被清）、它被同一会话的新请求替换、关闭总开关、页面关闭或插件卸载。**窗口回到前台不是终止条件**，只是把间隔重置回 2 分钟——你看了眼却没处理、又走开时，2 分钟后会再响。
 
-**重开接管**：页面打开时已经存在的等待请求不会被当作"基线"忽略，而是重新武装重复链；如果窗口是在后台打开的，会立刻提醒一次。这样"审批待处理 → 关掉应用 → 重开"不会让那条审批从此静音。
+**重开接管**：页面打开时已经存在的提醒不会被当作"基线"忽略——仍在等待的请求、侧栏里还没读的"跑完"，都会重新进入重复链；如果窗口是在后台打开的，会立刻提醒一次。这样"审批待处理 / 回合跑完 → 关掉应用 → 重开"不会让那条提醒从此静音。
 
 **窗口在前台的判断**：`document.hidden || !document.hasFocus()`。
 
@@ -134,20 +132,20 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 - 槽位：`plugins.bundle.config`（插件详情页的配置区，按包名索引）
 - 浏览器能力：`Notification`、`AudioContext`、`IndexedDB`
 
-开发与验证环境：DSH Desktop（Windows，profile `desktop`，中文 / 英文界面）。插件未发布到 npm；已安装并确认插件行激活、两行设置注册到设置页，界面的实际渲染观感未做截图记录。
+开发与验证环境：DSH Desktop（Windows，profile `desktop`，中文 / 英文界面）。插件未发布到 npm；已安装并确认插件行激活、配置区渲染在插件详情页。重复链的时序用假时钟脚本逐档验证过（前台静音、走开后按 2/6/14/29/59/60… 分钟重复、处理或打开会话即停、回前台重置节奏、重开接管），未在真机上等满一小时做人工计时。
 
 ## 已知限制
 
-- **应用关闭期间不会提醒**：没有进程在跑。重复链也随页面结束，重开会从那一刻重新计时。
+- **应用关闭期间不会提醒**：没有进程在跑。重开会接管仍在等待的提醒，并从那一刻重新计时。
 - **隐藏窗口可能延迟**：重复提醒依赖页面定时器，窗口长时间隐藏时浏览器会把它降频，2 分钟那一次可能晚 1–2 分钟。
-- **当前正在查看的会话**不产生"回合完成"提醒——DSH 只把非主视图的停止标记为未读。
+- **当前正在查看的会话**完成时只响一次、不进入重复链——DSH 只把非主视图的停止标记为未读，这里没有"未处理"可追踪，所以它也不会在侧栏留点。
 - **系统通知需要权限**：权限不可用时只剩提示音，开关那一行的描述会说明；授权提示最多询问两次，不会每次点击都弹。
 - **子智能体 / 未在侧栏列出的会话**不提醒。
 - 自定义音源显示的是**文件名**：浏览器出于安全不提供完整路径，文件内容保存在本机 IndexedDB 中。
 
 ## 卸载
 
-设置 → 插件 → 移除本插件（或关闭开关）即可。两行设置会随之消失，已保存的偏好留在浏览器里，重新安装后继续可用。
+设置 → 插件 → 移除本插件（或关闭开关）即可。插件页上的配置区会随之消失，已保存的偏好留在浏览器里，重新安装后继续可用。
 
 ## 目录结构
 
@@ -170,7 +168,7 @@ dsh-harness-orb/
 - 无构建步骤：`client.js` 就是最终产物，由 DSH 的客户端模块加载器直接加载；发布就是推送到 `main`。
 - 本机开发时建议用**方式二（本地目录）**安装：目录被链接进 profile，改完文件后在插件页关闭再启用，页面就会加载新代码。
 - 提示音是 WebAudio 实时合成的正弦音，没有音频资源文件；三档音型定义在 `playSynth()`，重复提醒的音量档位是 `VOLUME_STEPS = [1, 1.5, 2]`。
-- 重复提醒的时间点是 `ESCALATION_DELAYS = [2 * 60 * 1000, 4 * 60 * 1000]`（第一次间隔 2 分钟，之后再过 4 分钟）。
+- 重复提醒的间隔是 `REPEAT_GAPS = [2, 4, 8, 15, 30, 60]`（分钟，相对上一次提醒；最后一档一直沿用），也就是从首次提醒起约 2、6、14、29、59 分钟后各一次，此后每小时一次，直到提醒被处理。
 - 安装/升级由 DSH 的插件安装器完成（`pnpm` 通过 git 克隆），仓库里不需要提交任何构建产物。
 
 ---
@@ -182,12 +180,14 @@ waiting for your approval or answer, it plays a chime and posts a system
 notification — but only while the window is in the background. The notification
 names the session, and clicking it focuses the window and opens that session.
 
-An unhandled approval or question is repeated after about two and six minutes,
-and stops as soon as you answer, return to the app, or turn reminders off. A
-request that was already waiting when the page opened is taken over, so quitting
-and reopening the app does not silence it. Each state (finished / approval /
-question) has its own sound: the built-in synthesized chime or your own audio
-file, with a switch to make repeats louder.
+An unhandled reminder keeps repeating — about 2, 6, 14, 29, 59 minutes, then
+hourly — until you handle it or open that session. It stops when the request is
+answered, the session is opened, or reminders are turned off; coming back to the
+window only restarts the gaps, so looking at the dot once is not enough to
+silence it. A reminder that was already waiting when the page opened is taken
+over, so quitting and reopening the app does not silence it. Each state (finished
+/ approval / question) has its own sound: the built-in synthesized chime or your
+own audio file, with a switch to make repeats louder.
 
 Install from **Settings → Plugins → Add plugin** by pasting
 `https://github.com/ST0new/dsh-harness-orb`; the settings then live on the
@@ -198,7 +198,8 @@ the browser (localStorage + IndexedDB)
 
 Limitations: nothing rings while the app is closed; a heavily throttled
 background window can delay a repeat by a minute or two; the session you are
-currently viewing does not raise a completion reminder.
+currently viewing is announced once but is not chased, because DSH only marks
+non-viewed sessions as unread.
 
 ## 许可证
 

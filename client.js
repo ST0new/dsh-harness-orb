@@ -13,11 +13,13 @@
  * still fires while the window is minimized — a timer-based poll would be
  * throttled by the browser in a hidden window.
  *
- * A waiting request is repeated while it stays unhandled and the window stays in
- * the background; a finished turn is announced once. Each state owns its own
- * sound slot, either the synthesized chime below or one audio file the user
- * replaces it with: a replacement is decoded onto the same unlocked AudioContext
- * and stored in IndexedDB, so the reminder keeps working while minimized.
+ * Every reminder that still waits — a finished turn nobody opened, an approval or
+ * a question nobody answered — is chased for as long as it stays unhandled, not for
+ * a fixed number of repeats: the user who saw the dot, walked away and forgot it
+ * is still called back an hour later. Each state owns its own sound slot, either
+ * the synthesized chime below or one audio file the user replaces it with: a
+ * replacement is decoded onto the same unlocked AudioContext and stored in
+ * IndexedDB, so the reminder keeps working while minimized.
  *
  * The preferences are two rows on the bundle's own detail page, through the
  * `plugins.bundle.config` seat keyed by this package's name.
@@ -38,10 +40,12 @@ window.__ModuleLoader__.load({
     /** Two reminders closer together than this share one chime. */
     const CHIME_GAP_MS = 350
     /**
-     * Repeat an unhandled waiting request after these gaps, then stop. A hidden
-     * window throttles timers, so these are floors rather than exact instants.
+     * Gaps, in minutes, between repeats of one unhandled reminder: they widen to an
+     * hour and then stay there, so a reminder nobody handles keeps calling for as
+     * long as that stays true. A hidden window throttles timers, so these are floors
+     * rather than exact instants.
      */
-    const ESCALATION_DELAYS = [2 * 60 * 1000, 4 * 60 * 1000]
+    const REPEAT_GAPS = [2, 4, 8, 15, 30, 60]
     /** A replacement longer than this is cut here, so a song cannot ring for minutes. */
     const SOUND_MAX_SECONDS = 5
     /** A dismissed notification prompt must not be re-opened on every later click. */
@@ -111,7 +115,7 @@ window.__ModuleLoader__.load({
       zh: {
         rowTitle: '铃声提醒',
         rowDescription: '回合跑完、或 DSH 在等你批准 / 回答时，只要窗口不在前台就响铃并弹出系统通知。',
-        rowRepeatNote: '没人处理的审批 / 提问会在约 2 分钟、6 分钟后再各提醒一次；窗口一回到前台就停。',
+        rowRepeatNote: '没人处理的提醒会一直重复（约 2、6、14、29、59 分钟…，之后每小时一次），直到你处理它或打开那个会话。窗口在前台时不响；回到前台会重置节奏，但不会停。',
         soundOnly: '系统通知不可用，目前只响铃。',
         soundTitle: '提醒提示音',
         soundSlotLabel: '提示音档位',
@@ -132,10 +136,10 @@ window.__ModuleLoader__.load({
         soundTooBig: '文件太大，上限 4 MB。',
         soundDiskFailed: '没能存到本机（浏览器可能禁用了存储），刷新后会回到之前的提示音。',
         repeatAgain: '（再次提醒）',
-        repeatLast: '（最后一次提醒）',
+        waitingFor: (minutes) => '（已等 ' + minutes + ' 分钟）',
         stillWaiting: '（仍在等你处理）',
         repeatSoundTitle: '再次提醒时加大音量',
-        repeatSoundDesc: '第 2、3 次提醒分别用约 1.5 倍、2 倍的音量，方便从别的声源里听出来；关掉则每次音量相同。',
+        repeatSoundDesc: '第 2 次提醒用约 1.5 倍音量，之后用 2 倍，方便从别的声源里听出来；关掉则每次音量相同。',
         doneTitle: '回合完成',
         doneBody: (session) => '「' + session + '」这一轮已经跑完了。',
         approvalTitle: '等待你的批准',
@@ -150,7 +154,7 @@ window.__ModuleLoader__.load({
       en: {
         rowTitle: 'Turn and waiting reminders',
         rowDescription: 'When a turn finishes, or DSH is waiting for your approval or answer, chime and post a system notification whenever the window is in the background.',
-        rowRepeatNote: 'An unhandled approval or question is repeated after about 2 and 6 minutes; it stops once the window is in front again.',
+        rowRepeatNote: 'An unhandled reminder keeps repeating (about 2, 6, 14, 29, 59 minutes…, then hourly) until you handle it or open that session. Nothing rings while the window is in front; coming back restarts the gaps but does not stop them.',
         soundOnly: 'No system notification available; chime only.',
         soundTitle: 'Reminder sound',
         soundSlotLabel: 'Reminder sound slot',
@@ -171,10 +175,10 @@ window.__ModuleLoader__.load({
         soundTooBig: 'That file is too large (4 MB limit).',
         soundDiskFailed: 'Could not write to this browser\'s storage; the previous sound returns after a reload.',
         repeatAgain: ' (reminder again)',
-        repeatLast: ' (last reminder)',
+        waitingFor: (minutes) => ' (waiting ' + minutes + ' min)',
         stillWaiting: ' (still waiting for you)',
         repeatSoundTitle: 'Louder on repeat reminders',
-        repeatSoundDesc: 'The second and third reminders play at about 1.5x and 2x volume so they cut through other sound; turn this off to keep every reminder at the same level.',
+        repeatSoundDesc: 'The second reminder plays at about 1.5x volume and later ones at 2x so they cut through other sound; turn this off to keep every reminder at the same level.',
         doneTitle: 'Turn finished',
         doneBody: (session) => '"' + session + '" finished its turn.',
         approvalTitle: 'Waiting for your approval',
@@ -199,8 +203,8 @@ window.__ModuleLoader__.load({
     const copyWatchers = new Set()
     /** Re-render hooks for the two places the same preferences render. */
     const uiWatchers = new Set()
-    /** sessionId -> { interactionKey, step, timer }, one live repeat chain per Session. */
-    const escalations = new Map()
+    /** sessionId -> { kind, key, since, step, timer }, one chased reminder per Session. */
+    const chases = new Map()
     let copy = COPY.en
     let hostContext
     let statusSource
@@ -387,7 +391,8 @@ window.__ModuleLoader__.load({
     /** Repeat reminders get louder when the user asks for it; the first never does. */
     function volumeFor(stage) {
       if (!settings.escalateVolume) return 1
-      const factor = VOLUME_STEPS[stage]
+      const index = Math.min(stage, VOLUME_STEPS.length - 1)
+      const factor = VOLUME_STEPS[index]
       return factor === undefined ? 1 : factor
     }
 
@@ -525,10 +530,10 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------------- repeats */
 
-    function stopEscalation(sessionId) {
-      const record = escalations.get(sessionId)
+    function forgetChase(sessionId) {
+      const record = chases.get(sessionId)
       if (record === undefined) return
-      escalations.delete(sessionId)
+      chases.delete(sessionId)
       if (record.timer !== undefined) {
         try {
           clearTimeout(record.timer)
@@ -538,66 +543,120 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function stopAllEscalations() {
-      for (const sessionId of [...escalations.keys()]) stopEscalation(sessionId)
+    function forgetAllChases() {
+      for (const sessionId of [...chases.keys()]) forgetChase(sessionId)
     }
 
-    /** The request still waiting for this Session, read fresh at wake-up time. */
-    function pendingOf(sessionId) {
+    function chaseGap(step) {
+      const minutes = REPEAT_GAPS[Math.min(step, REPEAT_GAPS.length - 1)]
+      return minutes * 60 * 1000
+    }
+
+    /** Whatever still waits on this Session, read fresh at wake-up time. */
+    function liveReminder(record, sessionId) {
       if (!statusSource) return undefined
+      let status
       try {
         const snapshot = statusSource.getSnapshot()
-        const status = snapshot && typeof snapshot.get === 'function' ? snapshot.get(sessionId) : undefined
-        const pending = status && status.pendingInteraction
-        return pending || undefined
+        status = snapshot && typeof snapshot.get === 'function' ? snapshot.get(sessionId) : undefined
       } catch (_error) {
-        return undefined
+        status = undefined
+      }
+      if (!status) return undefined
+      if (record.kind === 'done') {
+        if (status.running === true || status.completionUnread !== true) return undefined
+        return { kind: 'done' }
+      }
+      const pending = status.pendingInteraction
+      if (!pending || pending.key !== record.key) return undefined
+      return { kind: kindOf(pending), pending }
+    }
+
+    /** A repeat says how long it has waited, so a late notification explains itself. */
+    function repeatNote(record) {
+      const minutes = Math.round((Date.now() - record.since) / 60000)
+      return minutes < 2 ? copy.repeatAgain : copy.waitingFor(minutes)
+    }
+
+    /**
+     * Chase one unhandled reminder: re-read the live status at each wake, ring only
+     * while the window is away, then arm the next gap. The chain itself runs whether
+     * or not the window is in front, so a reminder the user has already seen in the
+     * sidebar still rings once they walk away.
+     */
+    function armChase(sessionId, record) {
+      const timer = setTimeout(() => {
+        const current = chases.get(sessionId)
+        if (current !== record) return
+        if (!settings.enabled || !notifiable(sessionId)) {
+          forgetChase(sessionId)
+          return
+        }
+        const live = liveReminder(current, sessionId)
+        if (!live) {
+          forgetChase(sessionId)
+          return
+        }
+        deliver(live.kind, sessionId, live.pending, repeatNote(current), volumeFor(current.step + 1))
+        current.step += 1
+        armChase(sessionId, current)
+      }, chaseGap(record.step))
+      record.timer = timer
+      chases.set(sessionId, record)
+    }
+
+    /** Start, or refresh, the chase for the one reminder a Session currently has. */
+    function track(sessionId, kind, pending) {
+      const key = kind === 'done' ? '' : ((pending && pending.key) || '')
+      const existing = chases.get(sessionId)
+      if (existing !== undefined && existing.kind === kind && existing.key === key) return
+      forgetChase(sessionId)
+      const record = { kind, key, since: Date.now(), step: 0, timer: undefined }
+      armChase(sessionId, record)
+    }
+
+    /**
+     * The window is in front again: the user has had their chance to look, so the
+     * gaps start over. Walking away again then rings after the shortest gap instead
+     * of waiting out a chain that had already grown to an hour.
+     */
+    function restartChases() {
+      for (const sessionId of [...chases.keys()]) {
+        const record = chases.get(sessionId)
+        record.step = 0
+        if (record.timer !== undefined) {
+          try {
+            clearTimeout(record.timer)
+          } catch (_error) {
+            /* A timer that already fired needs no clear. */
+          }
+          record.timer = undefined
+        }
+        armChase(sessionId, record)
       }
     }
 
     /**
-     * Chase one unhandled request while the window stays in the background. The
-     * chain re-reads the live status, so answering the request, a replacement
-     * request, turning reminders off, or coming back to the window all end it.
-     * `adopted` marks a chain armed for a request that was already waiting when
-     * this page opened, which has never been announced here.
-     */
-    function scheduleEscalation(sessionId, interactionKey, step, adopted) {
-      stopEscalation(sessionId)
-      const delay = ESCALATION_DELAYS[step]
-      if (delay === undefined) return
-      const timer = setTimeout(() => {
-        const record = escalations.get(sessionId)
-        if (record === undefined || record.timer !== timer) return
-        escalations.delete(sessionId)
-        if (!settings.enabled) return
-        const pending = pendingOf(sessionId)
-        if (!pending || pending.key !== interactionKey) return
-        if (!worthCallingAway()) return
-        const note = step === 0
-          ? (adopted ? copy.stillWaiting : copy.repeatAgain)
-          : copy.repeatLast
-        deliver(kindOf(pending), sessionId, pending, note, volumeFor(step + 1))
-        scheduleEscalation(sessionId, interactionKey, step + 1, false)
-      }, delay)
-      escalations.set(sessionId, { interactionKey, step, timer })
-    }
-
-    /**
-     * A page that opens onto a request that was already waiting — a reload, an
-     * app restart — takes it over instead of ignoring it: the chain is armed so
-     * walking away still rings, and a window that opens in the background hears
-     * it at once. Without this, closing the app mid-approval would silence that
-     * approval for good.
+     * A page that opens onto a reminder that was already waiting — a reload, an app
+     * restart — takes it over instead of ignoring it: an unfinished turn (unread in
+     * the sidebar) and an unanswered request are both chased again, and a window
+     * that opens in the background hears them at once. Without this, closing the
+     * app mid-approval or mid-unread would silence that reminder for good.
      */
     function adoptPending(snapshot) {
       if (!snapshot || typeof snapshot.forEach !== 'function') return
       snapshot.forEach((status, sessionId) => {
         if (!status || !notifiable(sessionId)) return
         const pending = status.pendingInteraction
-        if (!pending || typeof pending.key !== 'string') return
-        scheduleEscalation(sessionId, pending.key, 0, true)
-        deliver(kindOf(pending), sessionId, pending, copy.stillWaiting)
+        if (pending && typeof pending.key === 'string') {
+          track(sessionId, kindOf(pending), pending)
+          deliver(kindOf(pending), sessionId, pending, copy.stillWaiting)
+          return
+        }
+        if (status.running !== true && status.completionUnread === true) {
+          track(sessionId, 'done', undefined)
+          deliver('done', sessionId, undefined, copy.stillWaiting)
+        }
       })
     }
 
@@ -612,7 +671,7 @@ window.__ModuleLoader__.load({
       if (before && typeof before.forEach === 'function') {
         before.forEach((_status, sessionId) => {
           const still = typeof after.has === 'function' && after.has(sessionId)
-          if (!still) stopEscalation(sessionId)
+          if (!still) forgetChase(sessionId)
         })
       }
       after.forEach((status, sessionId) => {
@@ -623,21 +682,29 @@ window.__ModuleLoader__.load({
         if (pending) {
           if (!notifiable(sessionId)) return
           if (!priorPending || priorPending.key !== pending.key) {
-            deliver(kindOf(pending), sessionId, pending)
-            scheduleEscalation(sessionId, pending.key, 0, false)
+            const kind = kindOf(pending)
+            track(sessionId, kind, pending)
+            deliver(kind, sessionId, pending)
           }
           return
         }
         if (priorPending !== undefined) {
           // Answered or withdrawn: nothing left to chase, and no finish either.
-          stopEscalation(sessionId)
+          forgetChase(sessionId)
           return
         }
         if (!notifiable(sessionId)) return
         const finished = prior !== undefined && prior.running === true && status.running === false
-        const becameUnread = status.completionUnread === true
-          && !(prior !== undefined && prior.completionUnread === true)
-        if (finished || becameUnread) deliver('done', sessionId)
+        const unread = status.completionUnread === true
+        const becameUnread = unread && !(prior !== undefined && prior.completionUnread === true)
+        if (finished || becameUnread) {
+          deliver('done', sessionId)
+          // The main view clears `completionUnread` for its own Session, so only a
+          // sidebar-unread finish can be chased: nothing marks a viewed one handled.
+          if (unread) track(sessionId, 'done', undefined)
+          return
+        }
+        if (!unread) forgetChase(sessionId)
       })
     }
 
@@ -810,11 +877,18 @@ window.__ModuleLoader__.load({
         notifyUi()
         unlockAudio()
         if (!next) {
-          stopAllEscalations()
+          forgetAllChases()
           return
         }
         requestNotificationPermission()
         previewSlot('done')
+        // Reminders that are still unhandled are picked up again from here, so a
+        // switch flipped back on does not leave an old dot silently ignored.
+        try {
+          if (statusSource) adoptPending(statusSource.getSnapshot())
+        } catch (_error) {
+          /* A status source gone during the toggle only costs this adoption. */
+        }
       }
       const hint = notificationPermission() === 'granted' ? '' : ' ' + copy.soundOnly
       return h(React.Fragment, null,
@@ -1035,11 +1109,25 @@ window.__ModuleLoader__.load({
             const dispose = source.subscribe(changed)
             return () => {
               statusSource = undefined
-              stopAllEscalations()
+              forgetAllChases()
               if (typeof dispose === 'function') dispose()
             }
           }, 'dsh-harness-orb: session status')
         })
+        // Back in front: the gaps start over, so a reminder the user looked at but
+        // did not handle rings soon after they walk away again.
+        ctx.effect(() => {
+          const backToFront = () => {
+            if (document.hidden) return
+            restartChases()
+          }
+          window.addEventListener('focus', backToFront)
+          document.addEventListener('visibilitychange', backToFront)
+          return () => {
+            window.removeEventListener('focus', backToFront)
+            document.removeEventListener('visibilitychange', backToFront)
+          }
+        }, 'dsh-harness-orb: repeat reset')
         ctx.effect(() => {
           const unlock = () => {
             unlockAudio()
@@ -1053,7 +1141,7 @@ window.__ModuleLoader__.load({
           }
         }, 'dsh-harness-orb: audio unlock')
         ctx.effect(() => () => {
-          stopAllEscalations()
+          forgetAllChases()
           stopPlaying()
           const context = audio
           audio = undefined
