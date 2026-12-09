@@ -341,7 +341,7 @@ window.__ModuleLoader__.load({
     function copyFor(ctx) {
       let id = ''
       try {
-        const locale = ctx.get('locale')
+        const locale = ctx && typeof ctx.get === 'function' ? ctx.get('locale') : undefined
         if (locale && typeof locale.getLocale === 'function') {
           const snapshot = locale.getLocale()
           const value = snapshot && snapshot.active
@@ -349,6 +349,16 @@ window.__ModuleLoader__.load({
         }
       } catch (_error) {
         id = ''
+      }
+      if (id === '') {
+        // The service may not be live yet on a cold start; the runtime keeps
+        // `<html lang>` in step with the active locale, so read that instead.
+        try {
+          const lang = document.documentElement && document.documentElement.lang
+          if (typeof lang === 'string') id = lang.toLowerCase()
+        } catch (_error) {
+          id = ''
+        }
       }
       // Only Chinese has its own table; every other locale reads English.
       return id.indexOf('zh') === 0 ? COPY.zh : COPY.en
@@ -1416,10 +1426,35 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      // `locale` joins the required services: reading it with `ctx.get` at apply
+      // time was enough while the runtime applied earlier, but a client locale
+      // that hydrates later left this plugin permanently on the English table.
+      inject: ['slots', 'locale'],
       apply(ctx) {
         hostContext = ctx
         copy = copyFor(ctx)
+        const refreshCopy = () => {
+          const next = copyFor(ctx)
+          if (next !== copy) {
+            copy = next
+            notifyCopy()
+          }
+        }
+        // The snapshot also changes on language packs arriving, not only on a
+        // language switch; a subscription covers both without polling.
+        ctx.effect(() => {
+          const locale = ctx.locale
+          if (!locale || typeof locale.subscribe !== 'function') return
+          return locale.subscribe(refreshCopy)
+        }, 'dsh-harness-orb: locale snapshot')
+        // Catch-up for a cold start where the service or the document language
+        // settles after this plugin applied.
+        ctx.effect(() => {
+          const timers = [0, 250, 1000, 3000].map(delay => setTimeout(refreshCopy, delay))
+          return () => {
+            for (const timer of timers) clearTimeout(timer)
+          }
+        }, 'dsh-harness-orb: locale catch-up')
         ctx.on('locale/change', () => {
           copy = copyFor(ctx)
           notifyCopy()

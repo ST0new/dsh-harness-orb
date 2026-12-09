@@ -195,6 +195,7 @@ dsh-harness-orb/
 - 提示音是 WebAudio 实时合成的正弦音，没有音频资源文件；三档音型定义在 `playSynth()`，重复提醒的音量档位是 `VOLUME_STEPS = [1, 1.5, 2]`。
 - 重复提醒的间隔是 `REPEAT_GAPS = [2, 4, 8, 15]`（分钟，相对上一次提醒），实际取 `min(该档, settings.maxGap)`，所以上限 15 分钟时是 2、4、8、15、15…，上限 5 分钟时是 2、4、5、5…；`MAX_GAP_CHOICES` 决定下拉里可选的档位。
 - 免打扰的判定与结束唤醒在 `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`：`quietAt` 同时看每日时段与临时暂停，结束唤醒会把重复链重置到最短间隔。
+- 客户端文案必须把 `locale` 列进 `inject`，并用 `ctx.locale.subscribe(...)` 跟随快照：本地化运行时有可能是本插件之后才就绪的，启动时只读一次 `ctx.get('locale')` 会让界面一直停在英文（DSH 官方客户端的写法就是 `inject = [..., 'locale', ...]`）。`copyFor()` 还以 `<html lang>` 兜底。
 - 安装/升级由 DSH 的插件安装器完成（`pnpm` 通过 git 克隆），仓库里不需要提交任何构建产物。
 
 ## 许可证
