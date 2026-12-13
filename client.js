@@ -496,8 +496,9 @@ window.__ModuleLoader__.load({
 
     /**
      * When the quiet time ends, the reminders that were waiting through it must not
-     * wait out a full gap: the chains restart at the shortest gap. Timers in a hidden
-     * window are throttled, so the wake is capped at six hours and re-armed.
+     * wait out a full gap. Their wakes already hold at the shortest gap while they
+     * cannot ring, so this watchdog only needs to re-arm itself between windows; a
+     * restart here would ring a second time on top of the first post-quiet wake.
      */
     function scheduleQuietWatch() {
       clearQuietWatch()
@@ -506,7 +507,6 @@ window.__ModuleLoader__.load({
       if (end <= now) return
       quietTimer = setTimeout(() => {
         quietTimer = undefined
-        if (!quietNow()) restartChases()
         scheduleQuietWatch()
       }, Math.min(end - now + 500, 6 * 60 * 60 * 1000))
     }
@@ -864,6 +864,16 @@ window.__ModuleLoader__.load({
         const live = liveReminder(current, sessionId)
         if (!live) {
           forgetChase(sessionId)
+          return
+        }
+        // A wake that cannot ring (window in front, or quiet hours) must not
+        // consume a repeat step: the gap would widen to 15 minutes while the user
+        // sits at the screen, and walking away afterwards would stay silent far
+        // longer than the shortest gap. Keep the chain at the shortest gap until
+        // a wake can actually make noise.
+        if (!worthCallingAway() || quietNow()) {
+          current.step = 0
+          armChase(sessionId, current)
           return
         }
         deliver(live.kind, sessionId, live.pending, repeatNote(current), volumeFor(current.step + 1))
@@ -1680,18 +1690,19 @@ window.__ModuleLoader__.load({
             }
           }, 'dsh-harness-orb: session status')
         })
-        // Back in front: the gaps start over, so a reminder the user looked at but
-        // did not handle rings soon after they walk away again.
+        // Front or away: either way a pending reminder restarts at the shortest
+        // gap, so the first ring after walking away comes within about two
+        // minutes instead of waiting out a chain that had widened while the user
+        // was at the screen.
         ctx.effect(() => {
-          const backToFront = () => {
-            if (document.hidden) return
-            restartChases()
-          }
-          window.addEventListener('focus', backToFront)
-          document.addEventListener('visibilitychange', backToFront)
+          const restart = () => restartChases()
+          window.addEventListener('focus', restart)
+          window.addEventListener('blur', restart)
+          document.addEventListener('visibilitychange', restart)
           return () => {
-            window.removeEventListener('focus', backToFront)
-            document.removeEventListener('visibilitychange', backToFront)
+            window.removeEventListener('focus', restart)
+            window.removeEventListener('blur', restart)
+            document.removeEventListener('visibilitychange', restart)
           }
         }, 'dsh-harness-orb: repeat reset')
         ctx.effect(() => {
