@@ -71,7 +71,7 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 
 ![Reminder settings on the plugin detail page: the on/off switch, the longest repeat gap, quiet hours (daily switch plus start/end times and a one-off pause), the reminder sound (slot / Choose file / Preview / Use default) and "Louder on repeat reminders"](docs/images/plugin-config.png)
 
-> Screenshot of the plugin detail page (dark theme, v1.2.0; the Volume and Playback clip rows arrived in v1.3.0 and are not in this shot). Changes apply immediately, with no Save button — the preferences stay in this browser.
+> Screenshot of the plugin detail page (dark theme; the Volume and Playback clip rows came later and are not in this shot). Changes apply immediately, with no Save button — the preferences stay in this browser.
 
 | Where | Control | Default | Notes |
 | --- | --- | --- | --- |
