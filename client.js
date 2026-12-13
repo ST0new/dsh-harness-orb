@@ -574,6 +574,7 @@ window.__ModuleLoader__.load({
       }
       try {
         audio = new Ctor()
+        debugLog('ctx-new', { state: audio.state })
       } catch (_error) {
         audio = null
       }
@@ -584,6 +585,7 @@ window.__ModuleLoader__.load({
     function unlockAudio() {
       const context = audioContext()
       if (context && context.state === 'suspended') {
+        debugLog('ctx-resume', {})
         const resumed = context.resume()
         if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
       }
@@ -697,15 +699,24 @@ window.__ModuleLoader__.load({
      */
     function playSlot(slot, volume) {
       const context = audioContext()
+      debugLog('play', { slot, state: context ? context.state : 'none' })
       if (!context) return false
       unlockAudio()
       // A suspended context schedules tones nobody hears; let the OS beep instead.
-      if (context.state !== 'running') return false
+      if (context.state !== 'running') {
+        debugLog('play-skip', { slot, state: context.state })
+        return false
+      }
       const base = typeof volume === 'number' && volume > 0 ? volume : 1
       const factor = base * masterVolume()
       // Volume 0 has to skip the tones entirely: an exponential ramp to zero throws.
-      if (!(factor > 0)) return false
-      if (playSample(context, slot, factor)) return true
+      if (!(factor > 0)) {
+        debugLog('play-muted', { slot, factor })
+        return false
+      }
+      const sampled = playSample(context, slot, factor)
+      debugLog('play-start', { slot, base, factor, sampled: sampled ? 1 : 0 })
+      if (sampled) return true
       try {
         playSynth(context, slot, factor)
         return true
@@ -719,7 +730,10 @@ window.__ModuleLoader__.load({
 
     function playChime(kind, volume) {
       const now = Date.now()
-      if (now - lastChimeAt < CHIME_GAP_MS) return false
+      if (now - lastChimeAt < CHIME_GAP_MS) {
+        debugLog('chime-gap', { k: kind, gap: now - lastChimeAt })
+        return false
+      }
       lastChimeAt = now
       return playSlot(slotOf(kind), volume)
     }
@@ -841,6 +855,13 @@ window.__ModuleLoader__.load({
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, interaction, note, volume) {
+      debugLog('deliver', {
+        k: kind,
+        s: shortId(sessionId),
+        vol: settings.volume,
+        ring: shouldRing(sessionId) ? 1 : 0,
+        quiet: quietNow() ? 1 : 0,
+      })
       if (!shouldRing(sessionId)) {
         noteReminder(kind, 'viewing')
         return
@@ -1048,6 +1069,19 @@ window.__ModuleLoader__.load({
       after.forEach((status, sessionId) => {
         if (!status) return
         const prior = before && typeof before.get === 'function' ? before.get(sessionId) : undefined
+        if (prior !== undefined) {
+          const priorKey = (prior.pendingInteraction && prior.pendingInteraction.key) || ''
+          const nextKey = (status.pendingInteraction && status.pendingInteraction.key) || ''
+          if (prior.running !== status.running || prior.completionUnread !== status.completionUnread || priorKey !== nextKey) {
+            debugLog('status', {
+              s: shortId(sessionId),
+              r: status.running ? 1 : 0,
+              u: status.completionUnread ? 1 : 0,
+              p: status.pendingInteraction ? 1 : 0,
+              ring: shouldRing(sessionId) ? 1 : 0,
+            })
+          }
+        }
         const pending = status.pendingInteraction
         const priorPending = prior && prior.pendingInteraction
         if (pending) {
@@ -1257,6 +1291,22 @@ window.__ModuleLoader__.load({
           /* One listener's failure must not stop the others. */
         }
       })
+    }
+
+    /**
+     * TEMPORARY diagnostics for the missing-reminder report: a compact ASCII ring
+     * buffer in localStorage, read back from the profile while the app runs.
+     */
+    function debugLog(event, fields) {
+      try {
+        const key = 'dsh-harness-orb.debug'
+        const raw = window.localStorage.getItem(key)
+        const list = raw === null ? [] : JSON.parse(raw)
+        list.push({ t: Date.now(), e: event, ...fields })
+        window.localStorage.setItem(key, JSON.stringify(list.slice(-240)))
+      } catch (_error) {
+        /* Diagnostics must never affect the reminder. */
+      }
     }
 
     function Styles() {
@@ -1793,14 +1843,25 @@ window.__ModuleLoader__.load({
         // minutes instead of waiting out a chain that had widened while the user
         // was at the screen.
         ctx.effect(() => {
-          const restart = () => restartChases()
-          window.addEventListener('focus', restart)
-          window.addEventListener('blur', restart)
-          document.addEventListener('visibilitychange', restart)
+          const onFocus = () => {
+            debugLog('win', { ev: 'focus' })
+            restartChases()
+          }
+          const onBlur = () => {
+            debugLog('win', { ev: 'blur' })
+            restartChases()
+          }
+          const onVisibility = () => {
+            debugLog('win', { ev: 'visibility', hidden: document.hidden ? 1 : 0 })
+            restartChases()
+          }
+          window.addEventListener('focus', onFocus)
+          window.addEventListener('blur', onBlur)
+          document.addEventListener('visibilitychange', onVisibility)
           return () => {
-            window.removeEventListener('focus', restart)
-            window.removeEventListener('blur', restart)
-            document.removeEventListener('visibilitychange', restart)
+            window.removeEventListener('focus', onFocus)
+            window.removeEventListener('blur', onBlur)
+            document.removeEventListener('visibilitychange', onVisibility)
           }
         }, 'dsh-harness-orb: repeat reset')
         ctx.effect(() => {
