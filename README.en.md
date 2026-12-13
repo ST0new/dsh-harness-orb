@@ -167,6 +167,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - **Quiet hours do not interrupt a running turn**: they only mute reminders; they do not pause the session or its tool calls.
 - **The session you are currently viewing** rings once when it finishes and does not enter the repeat chain — DSH only marks stops outside the main view as unread, so there is no "unhandled" state to track, and no dot is left in the sidebar.
 - **System notifications need permission**: without it only the chime remains, and the switch row's description says so; the permission prompt is asked at most twice, never on every click.
+- **A blocked audio graph falls back to the system notification sound**: a browser may keep WebAudio suspended until the first interaction, or the graph may fail; the toast then uses the system's own sound instead of staying silent, and a failed chime never swallows the notification.
 - **Subagents and sessions not listed in the sidebar** are not reminded about.
 - A custom sound shows its **file name**: browsers do not expose the full path for security, and the file content is stored in IndexedDB on this machine.
 

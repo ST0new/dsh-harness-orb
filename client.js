@@ -512,7 +512,10 @@ window.__ModuleLoader__.load({
     }
 
     function audioContext() {
-      if (audio !== undefined) return audio
+      if (audio !== undefined && audio !== null && audio.state !== 'closed') return audio
+      // A closed context (for example after the bundled client was reloaded) can
+      // never play again; drop it and build a fresh one instead of staying silent.
+      audio = undefined
       const Ctor = window.AudioContext || window.webkitAudioContext
       if (typeof Ctor !== 'function') {
         audio = null
@@ -636,23 +639,38 @@ window.__ModuleLoader__.load({
       return 'approval'
     }
 
+    /**
+     * Play one slot; false when nothing audible could start (no context, blocked
+     * context, muted, or a failed audio graph), so the caller can fall back to the
+     * system notification's own sound.
+     */
     function playSlot(slot, volume) {
       const context = audioContext()
-      if (!context) return
+      if (!context) return false
       unlockAudio()
+      // A suspended context schedules tones nobody hears; let the OS beep instead.
+      if (context.state !== 'running') return false
       const base = typeof volume === 'number' && volume > 0 ? volume : 1
       const factor = base * masterVolume()
       // Volume 0 has to skip the tones entirely: an exponential ramp to zero throws.
-      if (!(factor > 0)) return
-      if (playSample(context, slot, factor)) return
-      playSynth(context, slot, factor)
+      if (!(factor > 0)) return false
+      if (playSample(context, slot, factor)) return true
+      try {
+        playSynth(context, slot, factor)
+        return true
+      } catch (error) {
+        // A broken audio graph must never take the notification down with it.
+        console.error('[dsh-harness-orb] chime playback failed', error)
+        stopPlaying()
+        return false
+      }
     }
 
     function playChime(kind, volume) {
       const now = Date.now()
-      if (now - lastChimeAt < CHIME_GAP_MS) return
+      if (now - lastChimeAt < CHIME_GAP_MS) return false
       lastChimeAt = now
-      playSlot(slotOf(kind), volume)
+      return playSlot(slotOf(kind), volume)
     }
 
     /** Repeat reminders get louder when the user asks for it; the first never does. */
@@ -691,13 +709,18 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function showNotification(title, body, onClick, tag) {
+    function showNotification(title, body, onClick, tag, chimePlayed) {
       if (notificationPermission() !== 'granted') return false
       try {
+        // Our own chime is the sound; when it could not start (no audio graph,
+        // blocked before the first gesture, muted device) fall back to the system
+        // notification's own sound instead of a silent toast. Muting on purpose
+        // (volume 0) keeps the toast silent.
+        const silent = settings.volume === 0 ? true : chimePlayed === true
         const notification = new window.Notification(title, {
           body,
           tag,
-          silent: true,
+          silent,
         })
         if (typeof onClick === 'function') {
           notification.onclick = () => {
@@ -769,24 +792,30 @@ window.__ModuleLoader__.load({
     function deliver(kind, sessionId, interaction, note, volume) {
       if (!worthCallingAway()) return
       if (quietNow()) return
-      playChime(kind, volume)
+      let chimePlayed = false
+      try {
+        chimePlayed = playChime(kind, volume) === true
+      } catch (error) {
+        // The system notification is the reminder that still works without audio.
+        console.error('[dsh-harness-orb] chime failed', error)
+      }
       const label = sessionLabel(sessionId)
       const reveal = () => revealSession(sessionId)
       const tag = NOTIFICATION_TAG + ':' + kind + ':' + String(sessionId)
       const suffix = typeof note === 'string' ? note : ''
       if (kind === 'approval') {
-        showNotification(copy.approvalTitle, copy.approvalBody(label, interaction && interaction.toolName) + suffix, reveal, tag)
+        showNotification(copy.approvalTitle, copy.approvalBody(label, interaction && interaction.toolName) + suffix, reveal, tag, chimePlayed)
         return
       }
       if (kind === 'question') {
-        showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag)
+        showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag, chimePlayed)
         return
       }
       if (kind === 'attention') {
-        showNotification(copy.attentionTitle, copy.attentionBody(label) + suffix, reveal, tag)
+        showNotification(copy.attentionTitle, copy.attentionBody(label) + suffix, reveal, tag, chimePlayed)
         return
       }
-      showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag)
+      showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag, chimePlayed)
     }
 
     function kindOf(interaction) {

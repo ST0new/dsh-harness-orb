@@ -1,6 +1,6 @@
 {
   "name": "dsh-harness-orb",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "private": true,
   "type": "module",
   "description": "Chime and system notification when a turn finishes or DSH is waiting for you.",
