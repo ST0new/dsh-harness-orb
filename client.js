@@ -574,7 +574,6 @@ window.__ModuleLoader__.load({
       }
       try {
         audio = new Ctor()
-        debugLog('ctx-new', { state: audio.state })
       } catch (_error) {
         audio = null
       }
@@ -585,7 +584,6 @@ window.__ModuleLoader__.load({
     function unlockAudio() {
       const context = audioContext()
       if (context && context.state === 'suspended') {
-        debugLog('ctx-resume', {})
         const resumed = context.resume()
         if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
       }
@@ -699,24 +697,15 @@ window.__ModuleLoader__.load({
      */
     function playSlot(slot, volume) {
       const context = audioContext()
-      debugLog('play', { slot, state: context ? context.state : 'none' })
       if (!context) return false
       unlockAudio()
       // A suspended context schedules tones nobody hears; let the OS beep instead.
-      if (context.state !== 'running') {
-        debugLog('play-skip', { slot, state: context.state })
-        return false
-      }
+      if (context.state !== 'running') return false
       const base = typeof volume === 'number' && volume > 0 ? volume : 1
       const factor = base * masterVolume()
       // Volume 0 has to skip the tones entirely: an exponential ramp to zero throws.
-      if (!(factor > 0)) {
-        debugLog('play-muted', { slot, factor })
-        return false
-      }
-      const sampled = playSample(context, slot, factor)
-      debugLog('play-start', { slot, base, factor, sampled: sampled ? 1 : 0 })
-      if (sampled) return true
+      if (!(factor > 0)) return false
+      if (playSample(context, slot, factor)) return true
       try {
         playSynth(context, slot, factor)
         return true
@@ -730,10 +719,7 @@ window.__ModuleLoader__.load({
 
     function playChime(kind, volume) {
       const now = Date.now()
-      if (now - lastChimeAt < CHIME_GAP_MS) {
-        debugLog('chime-gap', { k: kind, gap: now - lastChimeAt })
-        return false
-      }
+      if (now - lastChimeAt < CHIME_GAP_MS) return false
       lastChimeAt = now
       return playSlot(slotOf(kind), volume)
     }
@@ -855,13 +841,6 @@ window.__ModuleLoader__.load({
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, interaction, note, volume) {
-      debugLog('deliver', {
-        k: kind,
-        s: shortId(sessionId),
-        vol: settings.volume,
-        ring: shouldRing(sessionId) ? 1 : 0,
-        quiet: quietNow() ? 1 : 0,
-      })
       if (!shouldRing(sessionId)) {
         noteReminder(kind, 'viewing')
         return
@@ -1069,19 +1048,6 @@ window.__ModuleLoader__.load({
       after.forEach((status, sessionId) => {
         if (!status) return
         const prior = before && typeof before.get === 'function' ? before.get(sessionId) : undefined
-        if (prior !== undefined) {
-          const priorKey = (prior.pendingInteraction && prior.pendingInteraction.key) || ''
-          const nextKey = (status.pendingInteraction && status.pendingInteraction.key) || ''
-          if (prior.running !== status.running || prior.completionUnread !== status.completionUnread || priorKey !== nextKey) {
-            debugLog('status', {
-              s: shortId(sessionId),
-              r: status.running ? 1 : 0,
-              u: status.completionUnread ? 1 : 0,
-              p: status.pendingInteraction ? 1 : 0,
-              ring: shouldRing(sessionId) ? 1 : 0,
-            })
-          }
-        }
         const pending = status.pendingInteraction
         const priorPending = prior && prior.pendingInteraction
         if (pending) {
@@ -1126,56 +1092,38 @@ window.__ModuleLoader__.load({
       if (typeof stopStatusWatch === 'function') {
         try { stopStatusWatch() } catch (_error) { /* previous watcher already stopped */ }
       }
-      debugLog('status-start', { get: typeof ctx.get })
       let disposed = false
       let attached
-      let missingLogged = false
       let stop
       let retry
+      /**
+       * `ctx.get` reads a service without an inject requirement, which is what the
+       * dotted service needs; the property is the shape older releases expose.
+       */
       const resolveSource = () => {
-        let manager
         let source
-        try { manager = ctx.get('uiSession') } catch (_error) { manager = undefined }
-        try { source = manager && manager.sessionStatus } catch (_error) { source = undefined }
-        if ((source === undefined || source === null) && typeof ctx.get === 'function') {
-          try { source = ctx.get('uiSession.sessionStatus') } catch (_error) { source = undefined }
+        try { source = ctx.get('uiSession.sessionStatus') } catch (_error) { source = undefined }
+        if (source === undefined || source === null) {
+          try {
+            const manager = ctx.get('uiSession')
+            source = manager && manager.sessionStatus
+          } catch (_error) {
+            source = undefined
+          }
         }
-        return { manager, source }
+        return source
       }
       const attach = () => {
         if (disposed || attached !== undefined) return
-        let resolved
-        try {
-          resolved = resolveSource()
-        } catch (error) {
-          debugLog('status-error', { at: 'resolve', message: String((error && error.message) || error).slice(0, 100) })
-          return
-        }
-        const source = resolved.source
-        if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') {
-          if (!missingLogged) {
-            debugLog('status-missing', { manager: resolved.manager ? 1 : 0 })
-            missingLogged = true
-          }
-          return
-        }
-        missingLogged = false
-        attached = source
-        statusSource = source
+        const source = resolveSource()
+        if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') return
         let initial
         try {
           initial = source.getSnapshot()
-        } catch (error) {
-          initial = undefined
-          debugLog('status-error', { at: 'snapshot', message: String((error && error.message) || error).slice(0, 100) })
+        } catch (_error) {
+          return
         }
-        if (initial !== undefined) {
-          try {
-            adoptPending(initial)
-          } catch (error) {
-            debugLog('status-error', { at: 'adopt', message: String((error && error.message) || error).slice(0, 100) })
-          }
-        }
+        if (initial === undefined) return
         let previous = initial
         const changed = () => {
           try {
@@ -1189,12 +1137,17 @@ window.__ModuleLoader__.load({
         let off
         try {
           off = source.subscribe(changed)
-        } catch (error) {
-          off = undefined
-          debugLog('status-error', { at: 'subscribe', message: String((error && error.message) || error).slice(0, 100) })
+        } catch (_error) {
+          return
         }
+        attached = source
+        statusSource = source
         stop = typeof off === 'function' ? off : undefined
-        debugLog('status-attached', {})
+        try {
+          adoptPending(initial)
+        } catch (error) {
+          console.error('[dsh-harness-orb] pending reminders could not be adopted', error)
+        }
       }
       const schedule = () => {
         if (disposed || attached !== undefined) return
@@ -1401,22 +1354,6 @@ window.__ModuleLoader__.load({
           /* One listener's failure must not stop the others. */
         }
       })
-    }
-
-    /**
-     * TEMPORARY diagnostics for the missing-reminder report: a compact ASCII ring
-     * buffer in localStorage, read back from the profile while the app runs.
-     */
-    function debugLog(event, fields) {
-      try {
-        const key = 'dsh-harness-orb.debug'
-        const raw = window.localStorage.getItem(key)
-        const list = raw === null ? [] : JSON.parse(raw)
-        list.push({ t: Date.now(), e: event, ...fields })
-        window.localStorage.setItem(key, JSON.stringify(list.slice(-240)))
-      } catch (_error) {
-        /* Diagnostics must never affect the reminder. */
-      }
     }
 
     function Styles() {
@@ -1883,7 +1820,8 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx) {
         hostContext = ctx
-        debugLog('boot', { build: 5 })
+        // Drop the ring buffer a temporary diagnostic build left behind.
+        try { window.localStorage.removeItem('dsh-harness-orb.debug') } catch (_error) { /* storage may be blocked */ }
         copy = copyFor(ctx)
         const refreshCopy = () => {
           const next = copyFor(ctx)
@@ -1918,30 +1856,21 @@ window.__ModuleLoader__.load({
           name: 'plugins.bundle.config',
           key: 'dsh-harness-orb',
         }, BundleConfig))
-        // The status table arrives as a service — `uiSession.sessionStatus` on
-        // DSH 0.3+, a property of `uiSession` on older releases — and can become
-        // reachable after this plugin applied. Probe both until one exists instead
-        // of giving up on the first empty read.
         // Follow the status table from apply() directly; see watchSessionStatus().
         const stopStatus = watchSessionStatus(ctx)
         ctx.effect(() => () => stopStatus(), 'dsh-harness-orb: session status cleanup')
-        debugLog('status-registered', {})
-        debugLog('status-registered', {})
         // Front or away: either way a pending reminder restarts at the shortest
         // gap, so the first ring after walking away comes within about two
         // minutes instead of waiting out a chain that had widened while the user
         // was at the screen.
         ctx.effect(() => {
           const onFocus = () => {
-            debugLog('win', { ev: 'focus' })
             restartChases()
           }
           const onBlur = () => {
-            debugLog('win', { ev: 'blur' })
             restartChases()
           }
           const onVisibility = () => {
-            debugLog('win', { ev: 'visibility', hidden: document.hidden ? 1 : 0 })
             restartChases()
           }
           window.addEventListener('focus', onFocus)
