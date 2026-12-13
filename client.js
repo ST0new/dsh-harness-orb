@@ -1113,6 +1113,116 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /**
+     * Follow the session status table: `uiSession.sessionStatus` on DSH 0.3+, a
+     * property of `uiSession` on older releases, either of which may arrive after
+     * this plugin applied. Started from apply() directly rather than from an
+     * effect: on one DSH build the effect callback never ran, which silently
+     * disabled every reminder. Returns a stop function; a new watcher replaces the
+     * previous one so a re-applied bundle cannot subscribe twice.
+     */
+    let stopStatusWatch
+    function watchSessionStatus(ctx) {
+      if (typeof stopStatusWatch === 'function') {
+        try { stopStatusWatch() } catch (_error) { /* previous watcher already stopped */ }
+      }
+      debugLog('status-start', { get: typeof ctx.get })
+      let disposed = false
+      let attached
+      let missingLogged = false
+      let stop
+      let retry
+      const resolveSource = () => {
+        let manager
+        let source
+        try { manager = ctx.get('uiSession') } catch (_error) { manager = undefined }
+        try { source = manager && manager.sessionStatus } catch (_error) { source = undefined }
+        if ((source === undefined || source === null) && typeof ctx.get === 'function') {
+          try { source = ctx.get('uiSession.sessionStatus') } catch (_error) { source = undefined }
+        }
+        return { manager, source }
+      }
+      const attach = () => {
+        if (disposed || attached !== undefined) return
+        let resolved
+        try {
+          resolved = resolveSource()
+        } catch (error) {
+          debugLog('status-error', { at: 'resolve', message: String((error && error.message) || error).slice(0, 100) })
+          return
+        }
+        const source = resolved.source
+        if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') {
+          if (!missingLogged) {
+            debugLog('status-missing', { manager: resolved.manager ? 1 : 0 })
+            missingLogged = true
+          }
+          return
+        }
+        missingLogged = false
+        attached = source
+        statusSource = source
+        let initial
+        try {
+          initial = source.getSnapshot()
+        } catch (error) {
+          initial = undefined
+          debugLog('status-error', { at: 'snapshot', message: String((error && error.message) || error).slice(0, 100) })
+        }
+        if (initial !== undefined) {
+          try {
+            adoptPending(initial)
+          } catch (error) {
+            debugLog('status-error', { at: 'adopt', message: String((error && error.message) || error).slice(0, 100) })
+          }
+        }
+        let previous = initial
+        const changed = () => {
+          try {
+            const next = source.getSnapshot()
+            remind(previous, next)
+            previous = next
+          } catch (error) {
+            console.error('[dsh-harness-orb] session status handling failed', error)
+          }
+        }
+        let off
+        try {
+          off = source.subscribe(changed)
+        } catch (error) {
+          off = undefined
+          debugLog('status-error', { at: 'subscribe', message: String((error && error.message) || error).slice(0, 100) })
+        }
+        stop = typeof off === 'function' ? off : undefined
+        debugLog('status-attached', {})
+      }
+      const schedule = () => {
+        if (disposed || attached !== undefined) return
+        retry = setTimeout(() => {
+          attach()
+          schedule()
+        }, 500)
+      }
+      const stopWatcher = () => {
+        disposed = true
+        if (retry !== undefined) {
+          try { clearTimeout(retry) } catch (_error) { /* already fired */ }
+          retry = undefined
+        }
+        if (typeof stop === 'function') {
+          try { stop() } catch (_error) { /* already released */ }
+          stop = undefined
+        }
+        statusSource = undefined
+        forgetAllChases()
+        if (stopStatusWatch === stopWatcher) stopStatusWatch = undefined
+      }
+      stopStatusWatch = stopWatcher
+      attach()
+      schedule()
+      return stopWatcher
+    }
+
     /* ------------------------------------------------------------------ sound storage */
 
     function indexedDb() {
@@ -1773,7 +1883,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx) {
         hostContext = ctx
-        debugLog('boot', { build: 4 })
+        debugLog('boot', { build: 5 })
         copy = copyFor(ctx)
         const refreshCopy = () => {
           const next = copyFor(ctx)
@@ -1812,77 +1922,11 @@ window.__ModuleLoader__.load({
         // DSH 0.3+, a property of `uiSession` on older releases — and can become
         // reachable after this plugin applied. Probe both until one exists instead
         // of giving up on the first empty read.
-        ctx.effect(() => {
-          let disposed = false
-          let attached
-          let missingLogged = false
-          let stop
-          let retry
-          const resolveSource = () => {
-            let manager
-            let source
-            try { manager = ctx.get('uiSession') } catch (_error) { manager = undefined }
-            source = manager && manager.sessionStatus
-            if ((source === undefined || source === null) && typeof ctx.get === 'function') {
-              try { source = ctx.get('uiSession.sessionStatus') } catch (_error) { source = undefined }
-            }
-            return { manager, source }
-          }
-          const attach = () => {
-            if (disposed || attached !== undefined) return
-            const resolved = resolveSource()
-            const source = resolved.source
-            if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') {
-              if (!missingLogged) {
-                debugLog('status-missing', { manager: resolved.manager ? 1 : 0 })
-                missingLogged = true
-              }
-              return
-            }
-            missingLogged = false
-            attached = source
-            statusSource = source
-            const initial = source.getSnapshot()
-            // A request already waiting when this page opened is adopted rather
-            // than folded into the baseline, so closing the app mid-approval and
-            // reopening it does not silence that approval for good.
-            adoptPending(initial)
-            let previous = initial
-            const changed = () => {
-              try {
-                const next = source.getSnapshot()
-                remind(previous, next)
-                previous = next
-              } catch (error) {
-                console.error('[dsh-harness-orb] session status handling failed', error)
-              }
-            }
-            const dispose = source.subscribe(changed)
-            stop = typeof dispose === 'function' ? dispose : undefined
-            debugLog('status-attached', {})
-          }
-          const schedule = () => {
-            if (disposed || attached !== undefined) return
-            retry = setTimeout(() => {
-              attach()
-              schedule()
-            }, 500)
-          }
-          attach()
-          schedule()
-          return () => {
-            disposed = true
-            if (retry !== undefined) {
-              try { clearTimeout(retry) } catch (_error) { /* already fired */ }
-            }
-            if (typeof stop === 'function') {
-              try { stop() } catch (_error) { /* already released */ }
-              stop = undefined
-            }
-            statusSource = undefined
-            forgetAllChases()
-          }
-        }, 'dsh-harness-orb: session status')
+        // Follow the status table from apply() directly; see watchSessionStatus().
+        const stopStatus = watchSessionStatus(ctx)
+        ctx.effect(() => () => stopStatus(), 'dsh-harness-orb: session status cleanup')
+        debugLog('status-registered', {})
+        debugLog('status-registered', {})
         // Front or away: either way a pending reminder restarts at the shortest
         // gap, so the first ring after walking away comes within about two
         // minutes instead of waiting out a chain that had widened while the user
