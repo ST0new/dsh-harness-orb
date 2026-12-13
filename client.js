@@ -41,6 +41,8 @@ window.__ModuleLoader__.load({
     const QUIET_TO_KEY = 'dsh-harness-orb.quiet-to'
     /** One-off pause: the stored value is the timestamp at which it ends. */
     const SNOOZE_KEY = 'dsh-harness-orb.snooze-until'
+    /** Master reminder volume, in percent. */
+    const MASTER_VOLUME_KEY = 'dsh-harness-orb.volume'
     /** Gain per announcement stage: first, first repeat, last reminder. */
     const VOLUME_STEPS = [1, 1.5, 2]
     /** Tag prefix; kind and session keep two different reminders from replacing each other. */
@@ -64,6 +66,8 @@ window.__ModuleLoader__.load({
     const SNOOZE_MORNING_HOUR = 8
     /** A replacement longer than this is cut here, so a song cannot ring for minutes. */
     const SOUND_MAX_SECONDS = 5
+    /** A chosen playback segment shorter than this would be inaudible. */
+    const SOUND_MIN_SECONDS = 0.3
     /** A dismissed notification prompt must not be re-opened on every later click. */
     const PERMISSION_ATTEMPTS = 2
     /** Custom sounds live in IndexedDB: no localStorage quota shared with preferences. */
@@ -89,8 +93,16 @@ window.__ModuleLoader__.load({
       '.dsh-orb-title { font-size: 14px; font-weight: 400; line-height: 22px; color: var(--dsw-alias-label-primary); }',
       '.dsh-orb-desc { font-size: 12px; font-weight: 400; line-height: 18px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }',
       '.dsh-orb-desc[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }',
-      '.dsh-orb-option { display: flex; align-items: center; gap: 8px; margin-top: 2px;',
+      '.dsh-orb-option { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px;',
       '  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
+      '.dsh-orb-range { width: 96px; height: 18px; margin: 0; padding: 0; flex: none;',
+      '  accent-color: var(--dsw-alias-brand-primary); background: transparent; cursor: pointer; }',
+      '.dsh-orb-range:focus-visible {',
+      '  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));',
+      '  outline-offset: 2px; border-radius: var(--dsw-radius-xs); }',
+      '.dsh-orb-value { min-width: 40px; font-variant-numeric: tabular-nums;',
+      '  color: var(--dsw-alias-label-secondary); }',
+      '.dsh-orb-hint { color: var(--dsw-alias-label-tertiary); }',
       '.dsh-orb-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto;',
       '  flex-wrap: wrap; justify-content: flex-end; }',
       '.dsh-orb-dash { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
@@ -151,7 +163,7 @@ window.__ModuleLoader__.load({
         soundPreview: '试听',
         soundReset: '恢复默认',
         soundSaved: '已换成这个文件。',
-        soundSavedLong: '已换成这个文件，只播前 5 秒。',
+        soundSavedLong: '已换成这个文件，默认从 0 秒起播 5 秒；用「播放片段」可改起点和时长。',
         soundRemoved: '已恢复默认提示音。',
         soundUndecodable: '这个文件解码不了，仍用原来的提示音。',
         soundTooBig: '文件太大，上限 4 MB。',
@@ -161,6 +173,16 @@ window.__ModuleLoader__.load({
         stillWaiting: '（仍在等你处理）',
         repeatSoundTitle: '再次提醒时加大音量',
         repeatSoundDesc: '第 2 次提醒用约 1.5 倍音量，之后用 2 倍，方便从别的声源里听出来；关掉则每次音量相同。',
+        volumeTitle: '音量',
+        volumeValue: (percent) => percent + '%',
+        volumeDesc: '对所有提示音生效；拖到最左为静音。',
+        clipTitle: '播放片段',
+        clipStart: '起点',
+        clipLength: '时长',
+        clipHint: '最长 5 秒',
+        clipValue: (seconds) => seconds + 's',
+        clipStartLabel: '播放起点（秒）',
+        clipLengthLabel: '播放时长（秒）',
         gapTitle: '重复间隔上限',
         gapDesc: '没处理的提醒会一直重复；间隔从 2 分钟起逐步加长，到达这里后按这个节奏重复。',
         gapUnit: (minutes) => minutes + ' 分钟',
@@ -209,7 +231,7 @@ window.__ModuleLoader__.load({
         soundPreview: 'Preview',
         soundReset: 'Use default',
         soundSaved: 'Now using this file.',
-        soundSavedLong: 'Now using this file; only its first 5 seconds play.',
+        soundSavedLong: 'Now using this file; it plays 5 seconds from the start by default — adjust the clip controls to change that.',
         soundRemoved: 'Back to the default chime.',
         soundUndecodable: 'That file could not be decoded; the previous sound stays.',
         soundTooBig: 'That file is too large (4 MB limit).',
@@ -219,6 +241,16 @@ window.__ModuleLoader__.load({
         stillWaiting: ' (still waiting for you)',
         repeatSoundTitle: 'Louder on repeat reminders',
         repeatSoundDesc: 'The second reminder plays at about 1.5x volume and later ones at 2x so they cut through other sound; turn this off to keep every reminder at the same level.',
+        volumeTitle: 'Volume',
+        volumeValue: (percent) => percent + '%',
+        volumeDesc: 'Applies to every reminder sound; drag fully left to mute.',
+        clipTitle: 'Playback clip',
+        clipStart: 'start',
+        clipLength: 'length',
+        clipHint: 'up to 5 s',
+        clipValue: (seconds) => seconds + 's',
+        clipStartLabel: 'Clip start (seconds)',
+        clipLengthLabel: 'Clip length (seconds)',
         gapTitle: 'Longest repeat gap',
         gapDesc: 'Unhandled reminders keep repeating; the gaps widen from 2 minutes and then hold this rhythm.',
         gapUnit: (minutes) => minutes + ' min',
@@ -254,6 +286,7 @@ window.__ModuleLoader__.load({
     const settings = {
       enabled: readFlag(STORAGE_KEY, true),
       escalateVolume: readFlag(VOLUME_KEY, true),
+      volume: readNumber(MASTER_VOLUME_KEY, 100, 0, 100),
       maxGap: readNumber(GAP_KEY, MAX_GAP_DEFAULT, 5, 30),
       quietDaily: readFlag(QUIET_KEY, false),
       quietFrom: readMinuteOfDay(QUIET_FROM_KEY, QUIET_FROM_DEFAULT),
@@ -262,7 +295,9 @@ window.__ModuleLoader__.load({
     }
     /** One decoded sound per slot; an absent buffer means the synthesized chime. */
     const sounds = {}
-    for (const slot of SOUND_SLOTS) sounds[slot] = { buffer: undefined, name: '', gain: 1 }
+    for (const slot of SOUND_SLOTS) {
+      sounds[slot] = { buffer: undefined, name: '', gain: 1, blob: undefined, start: 0, length: 0 }
+    }
     const soundWatchers = new Set()
     const copyWatchers = new Set()
     /** Re-render hooks for the two places the same preferences render. */
@@ -277,6 +312,7 @@ window.__ModuleLoader__.load({
     let permissionAttempts = 0
     let lastChimeAt = 0
     let quietTimer
+    let clipSaveTimer
 
     function readFlag(key, fallback) {
       try {
@@ -543,6 +579,30 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** The stored playback window, kept inside the decoded buffer. */
+    function clipFor(buffer, start, length) {
+      const duration = buffer && typeof buffer.duration === 'number' && buffer.duration > 0
+        ? buffer.duration
+        : 0
+      if (!(duration > 0)) return { start: 0, length: 0 }
+      const longest = Math.min(duration, SOUND_MAX_SECONDS)
+      const shortest = Math.min(SOUND_MIN_SECONDS, longest)
+      const safeLength = Number.isFinite(length)
+        ? Math.min(longest, Math.max(shortest, length))
+        : longest
+      const latestStart = Math.max(0, duration - safeLength)
+      const safeStart = Number.isFinite(start)
+        ? Math.min(latestStart, Math.max(0, start))
+        : 0
+      return { start: safeStart, length: safeLength }
+    }
+
+    /** Master volume as a gain factor; 0 means the reminder makes no sound at all. */
+    function masterVolume() {
+      const percent = Number.isFinite(settings.volume) ? settings.volume : 100
+      return Math.min(1, Math.max(0, percent / 100))
+    }
+
     /** Play one slot's replacement; false when it holds none or cannot run. */
     function playSample(context, slot, volume) {
       const entry = sounds[slot]
@@ -558,9 +618,8 @@ window.__ModuleLoader__.load({
         source.onended = () => {
           if (playing === source) playing = undefined
         }
-        const duration = typeof entry.buffer.duration === 'number' ? entry.buffer.duration : 0
-        const seconds = duration > 0 ? Math.min(duration, SOUND_MAX_SECONDS) : 0
-        if (seconds > 0) source.start(0, 0, seconds)
+        const clip = clipFor(entry.buffer, entry.start, entry.length)
+        if (clip.length > 0) source.start(0, clip.start, clip.length)
         else source.start()
         playing = source
         return true
@@ -581,8 +640,12 @@ window.__ModuleLoader__.load({
       const context = audioContext()
       if (!context) return
       unlockAudio()
-      if (playSample(context, slot, volume)) return
-      playSynth(context, slot, volume)
+      const base = typeof volume === 'number' && volume > 0 ? volume : 1
+      const factor = base * masterVolume()
+      // Volume 0 has to skip the tones entirely: an exponential ramp to zero throws.
+      if (!(factor > 0)) return
+      if (playSample(context, slot, factor)) return
+      playSynth(context, slot, factor)
     }
 
     function playChime(kind, volume) {
@@ -1002,12 +1065,16 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function setSoundSlot(slot, buffer, name) {
+    function setSoundSlot(slot, buffer, name, start, length, blob) {
       const entry = sounds[slot]
       if (!entry) return
       entry.buffer = buffer
       entry.name = name || ''
       entry.gain = buffer ? gainFor(buffer) : 1
+      entry.blob = blob
+      const clip = buffer ? clipFor(buffer, start, length) : { start: 0, length: 0 }
+      entry.start = clip.start
+      entry.length = clip.length
       soundWatchers.forEach((watcher) => {
         try {
           watcher()
@@ -1015,6 +1082,27 @@ window.__ModuleLoader__.load({
           /* One listener's failure must not stop the others. */
         }
       })
+    }
+
+    /** Persist the chosen playback window together with the file it belongs to. */
+    function persistClip(slot) {
+      const entry = sounds[slot]
+      if (!entry || !entry.blob) return
+      soundStore('readwrite', store => store.put({
+        blob: entry.blob,
+        name: entry.name,
+        start: entry.start,
+        length: entry.length,
+      }, slot)).catch(() => {})
+    }
+
+    /** Slider drags fire per pixel; one write after the drag settles is enough. */
+    function scheduleClipSave(slot) {
+      if (clipSaveTimer !== undefined) clearTimeout(clipSaveTimer)
+      clipSaveTimer = setTimeout(() => {
+        clipSaveTimer = undefined
+        persistClip(slot)
+      }, 500)
     }
 
     function watchSound(watcher) {
@@ -1027,7 +1115,9 @@ window.__ModuleLoader__.load({
       return Promise.all(SOUND_SLOTS.map(slot => soundStore('readonly', store => store.get(slot))
         .then((saved) => {
           if (!saved || !saved.blob) return undefined
-          return decodeSound(saved.blob).then((buffer) => { setSoundSlot(slot, buffer, saved.name) })
+          return decodeSound(saved.blob).then((buffer) => {
+            setSoundSlot(slot, buffer, saved.name, saved.start, saved.length, saved.blob)
+          })
         })
         .catch(() => undefined)))
     }
@@ -1156,6 +1246,40 @@ window.__ModuleLoader__.load({
           )
       }
 
+      const changeVolume = (event) => {
+        const next = Number(event.target.value)
+        if (!Number.isFinite(next)) return
+        settings.volume = Math.min(100, Math.max(0, Math.round(next)))
+        writeValue(MASTER_VOLUME_KEY, settings.volume)
+        notifyUi()
+        unlockAudio()
+      }
+
+      const changeClip = (side) => (event) => {
+        const value = Number(event.target.value)
+        if (!Number.isFinite(value)) return
+        const current = sounds[slot]
+        if (!current || !current.buffer) return
+        const clip = clipFor(current.buffer,
+          side === 'start' ? value : current.start,
+          side === 'length' ? value : current.length)
+        current.start = clip.start
+        current.length = clip.length
+        scheduleClipSave(slot)
+        notifyUi()
+      }
+
+      const previewClip = () => {
+        unlockAudio()
+        previewSlot(slot)
+      }
+
+      const playable = entry.buffer && typeof entry.buffer.duration === 'number' && entry.buffer.duration > 0
+      const clipLengthMax = playable ? Math.min(entry.buffer.duration, SOUND_MAX_SECONDS) : SOUND_MAX_SECONDS
+      const clipLengthMin = playable ? Math.min(SOUND_MIN_SECONDS, clipLengthMax) : SOUND_MIN_SECONDS
+      const clipStartMax = playable ? Math.max(0, entry.buffer.duration - (entry.length || clipLengthMax)) : 0
+      const previewKeys = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'])
+
       const onPicked = (event) => {
         const input = event.target
         const file = input && input.files && input.files[0]
@@ -1167,16 +1291,24 @@ window.__ModuleLoader__.load({
           return
         }
         decodeSound(file)
-          .then(buffer => soundStore('readwrite', store => store.put({ blob: file, name: file.name }, target))
-            .then(() => true, () => false)
-            .then((persisted) => {
-              setSoundSlot(target, buffer, file.name)
-              const trimmed = (buffer.duration || 0) > SOUND_MAX_SECONDS
-              if (!persisted) setStatus({ text: copy.soundDiskFailed, tone: 'error' })
-              else setStatus({ text: trimmed ? copy.soundSavedLong : copy.soundSaved, tone: 'info' })
-              // Picking a file is a deliberate request to hear it.
-              previewSlot(target)
-            }))
+          .then(buffer => {
+            setSoundSlot(target, buffer, file.name, 0, undefined, file)
+            const current = sounds[target]
+            return soundStore('readwrite', store => store.put({
+              blob: file,
+              name: file.name,
+              start: current.start,
+              length: current.length,
+            }, target))
+              .then(() => true, () => false)
+              .then((persisted) => {
+                const trimmed = (buffer.duration || 0) > SOUND_MAX_SECONDS
+                if (!persisted) setStatus({ text: copy.soundDiskFailed, tone: 'error' })
+                else setStatus({ text: trimmed ? copy.soundSavedLong : copy.soundSaved, tone: 'info' })
+                // Picking a file is a deliberate request to hear it.
+                previewSlot(target)
+              })
+          })
           .catch(() => { setStatus({ text: copy.soundUndecodable, tone: 'error' }) })
       }
 
@@ -1198,6 +1330,57 @@ window.__ModuleLoader__.load({
                 title: copy.repeatSoundDesc,
                 onClick: toggleLouder,
               }, h('span', { className: 'dsh-orb-knob' }))),
+            h('div', { key: 'volume', className: 'dsh-orb-option' },
+              h('span', null, copy.volumeTitle),
+              h('input', {
+                type: 'range',
+                className: 'dsh-orb-range',
+                min: 0,
+                max: 100,
+                step: 5,
+                value: settings.volume,
+                'aria-label': copy.volumeTitle,
+                title: copy.volumeDesc,
+                onChange: changeVolume,
+                onPointerUp: previewClip,
+                onKeyUp: (event) => { if (previewKeys.has(event.key)) previewClip() },
+              }),
+              h('span', { className: 'dsh-orb-value' }, copy.volumeValue(settings.volume))),
+            entry.name === ''
+              ? null
+              : h('div', { key: 'clip', className: 'dsh-orb-option' },
+                h('span', null, copy.clipTitle),
+                h('span', null, copy.clipStart),
+                h('input', {
+                  type: 'range',
+                  className: 'dsh-orb-range',
+                  min: 0,
+                  max: clipStartMax,
+                  step: 0.1,
+                  value: entry.start,
+                  disabled: clipStartMax <= 0,
+                  'aria-label': copy.clipStartLabel,
+                  onChange: changeClip('start'),
+                  onPointerUp: previewClip,
+                  onKeyUp: (event) => { if (previewKeys.has(event.key)) previewClip() },
+                }),
+                h('span', { className: 'dsh-orb-value' }, copy.clipValue(entry.start.toFixed(1))),
+                h('span', null, copy.clipLength),
+                h('input', {
+                  type: 'range',
+                  className: 'dsh-orb-range',
+                  min: clipLengthMin,
+                  max: clipLengthMax,
+                  step: 0.1,
+                  value: entry.length,
+                  disabled: !playable,
+                  'aria-label': copy.clipLengthLabel,
+                  onChange: changeClip('length'),
+                  onPointerUp: previewClip,
+                  onKeyUp: (event) => { if (previewKeys.has(event.key)) previewClip() },
+                }),
+                h('span', { className: 'dsh-orb-value' }, copy.clipValue(entry.length.toFixed(1))),
+                h('span', { className: 'dsh-orb-hint' }, copy.clipHint)),
             status === null
               ? null
               : h('div', {

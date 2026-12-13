@@ -24,6 +24,8 @@ The green or amber dot in the sidebar is useful only when you happen to look bac
 - **Quiet hours**: a fixed window each day, and a one-off pause of 30 minutes / 1 hour / 4 hours / until tomorrow morning. Nothing rings during quiet time; the reminder is not dropped and resumes when the quiet time ends.
 - **Closing and reopening does not silence it**: on startup, reminders that are still waiting (unanswered requests, "finished" turns still unread in the sidebar) are adopted and chased on the same rhythm.
 - **Three independent sounds**, one per state (finished / approval / question): the built-in chime, or your own audio file.
+- **Adjustable volume**: 0–100%, applied to the built-in chime and to custom files alike; drag fully left to mute.
+- **Pick a clip from your own file**: drag the start and length (0.3–5 seconds), so a long file only rings that segment; the choice is stored with the file on this machine.
 - **Louder on repeats**: about 1.5x on the second reminder and 2x afterwards, with a switch to turn it off.
 
 ## Install
@@ -69,7 +71,7 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 
 ![Reminder settings on the plugin detail page: the on/off switch, the longest repeat gap, quiet hours (daily switch plus start/end times and a one-off pause), the reminder sound (slot / Choose file / Preview / Use default) and "Louder on repeat reminders"](docs/images/plugin-config.png)
 
-> Screenshot of the plugin detail page (dark theme, v1.2.0). Changes apply immediately, with no Save button — the preferences stay in this browser.
+> Screenshot of the plugin detail page (dark theme, v1.2.0; the Volume and Playback clip rows arrived in v1.3.0 and are not in this shot). Changes apply immediately, with no Save button — the preferences stay in this browser.
 
 | Where | Control | Default | Notes |
 | --- | --- | --- | --- |
@@ -79,6 +81,8 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 | Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (48 options from 00:00 to 23:30); a start after the end crosses midnight |
 | Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
 | Reminder sound | Dropdown | Finished | Switches the slot (Finished / Approval / Question); each slot stores its own source |
+| Volume | Slider | 100% | 0–100%, applies to every slot; drag fully left to mute |
+| Playback clip | Two sliders | start 0 s, 5 s long | Shown for a custom file only; length 0.3–5 seconds, and the start limit tightens with the chosen length |
 | Choose file… | Button | — | Replaces the current slot's source with an audio file and previews it at once |
 | Preview | Button | — | Plays the current slot once, at the current volume setting |
 | Use default | Button | — | Appears only when the current slot has a custom file; returns it to the built-in chime |
@@ -89,8 +93,8 @@ The quiet-hours row shows a live status summary, such as "Daily quiet hours: off
 How a custom sound is handled:
 
 - Any format the browser can decode (mp3 / wav / ogg / m4a); 4 MB per file;
-- Only the first 5 seconds play, so a wrongly picked song does not ring for minutes on every reminder;
-- Volume is peak-normalized to the level of the built-in chime, so a loud file does not blow out your ears;
+- It plays 5 seconds from the start by default; the **Playback clip** sliders choose the start and length (0.3–5 seconds), and that choice is stored with the file so later reminders use it;
+- Volume is peak-normalized to the level of the built-in chime, then multiplied by the master volume, so a loud file does not blow out your ears;
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
@@ -134,10 +138,11 @@ Everything stays in **this browser origin on this machine** — nothing is uploa
 | --- | --- | --- |
 | Master switch | `localStorage` | `dsh-harness-orb.reminders` |
 | Louder repeats | `localStorage` | `dsh-harness-orb.repeat-volume` |
+| Master volume | `localStorage` | `dsh-harness-orb.volume` |
 | Longest repeat gap | `localStorage` | `dsh-harness-orb.max-gap` |
 | Daily quiet hours (switch / start / end) | `localStorage` | `dsh-harness-orb.quiet-daily` / `.quiet-from` / `.quiet-to` |
 | End of the one-off pause | `localStorage` | `dsh-harness-orb.snooze-until` |
-| The three slots' custom sounds | `IndexedDB` database `dsh-harness-orb` → store `sounds` | `done` / `approval` / `question` |
+| The three slots' custom sounds (with their playback clips) | `IndexedDB` database `dsh-harness-orb` → store `sounds` | `done` / `approval` / `question` |
 
 The DSH Desktop window origin is `dsh-app://app` (not a random port), so these preferences survive app restarts; opening `127.0.0.1:<port>` in a browser is a different origin with separate preferences.
 
@@ -193,6 +198,7 @@ dsh-harness-orb/
 - No build step: `client.js` is the final artifact, loaded directly by DSH's client module loader; publishing is pushing to `main`.
 - For local development, install with **Option 2 (local folder)**: the folder is linked into the profile, so after editing a file, switch the plugin off and on again and the page loads the new code.
 - The chimes are synthesized with WebAudio oscillators — no audio assets; the three patterns live in `playSynth()`, and the repeat volume steps are `VOLUME_STEPS = [1, 1.5, 2]`.
+- The master volume is `settings.volume` (0–100) and multiplies every playback; `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
 - The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
 - Quiet-hours detection and the end-of-quiet wake-up live in `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`: `quietAt` checks both the daily window and the one-off pause, and the wake-up resets the chains to the shortest gap.
 - Installing/upgrading is done by DSH's plugin installer (`pnpm` cloning over git); no build artifacts are committed.
