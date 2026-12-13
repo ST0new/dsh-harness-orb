@@ -154,7 +154,7 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 
 依赖 DSH 客户端的以下能力，DSH 若调整这些契约，插件可能需要跟着更新：
 
-- 服务：`uiSession`（`sessionStatus`）、`sessions`（会话列表行）、`uiWorkspace`（`openSession`）
+- 服务：`uiSession.sessionStatus`（DSH 0.3 起是独立服务，旧版挂在 `uiSession` 上；插件两种都兼容并会等待它就绪）、`sessions`（会话列表行）、`uiWorkspace`（`openSession`）
 - 槽位：`plugins.bundle.config`（插件详情页的配置区，按包名索引）
 - 浏览器能力：`Notification`、`AudioContext`、`IndexedDB`
 

@@ -156,7 +156,7 @@ The plugin does not read file contents, does not use the network, and does not w
 
 It depends on these DSH client contracts; if DSH changes them, the plugin may need to follow:
 
-- Services: `uiSession` (`sessionStatus`), `sessions` (session list rows), `uiWorkspace` (`openSession`)
+- Services: `uiSession.sessionStatus` (a dedicated service since DSH 0.3; older releases hang it off `uiSession` — the plugin accepts both and waits for it), `sessions` (session list rows), `uiWorkspace` (`openSession`)
 - Slot: `plugins.bundle.config` (the configuration seat on the plugin detail page, keyed by package name)
 - Browser capabilities: `Notification`, `AudioContext`, `IndexedDB`
 

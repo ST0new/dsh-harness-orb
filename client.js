@@ -1809,32 +1809,73 @@ window.__ModuleLoader__.load({
         }, BundleConfig))
         ctx.inject(['uiSession'], (scope) => {
           scope.effect(() => {
-            const source = scope.uiSession && scope.uiSession.sessionStatus
-            if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') {
-              console.error('[dsh-harness-orb] uiSession exposes no session status source')
-              return () => {}
-            }
-            statusSource = source
-            const initial = source.getSnapshot()
-            // A request already waiting when this page opened is adopted rather
-            // than folded into the baseline, so closing the app mid-approval and
-            // reopening it does not silence that approval for good.
-            adoptPending(initial)
-            let previous = initial
-            const changed = () => {
-              try {
-                const next = source.getSnapshot()
-                remind(previous, next)
-                previous = next
-              } catch (error) {
-                console.error('[dsh-harness-orb] session status handling failed', error)
+            let disposed = false
+            let attached
+            let missingLogged = false
+            let stop
+            let retry
+            const attach = () => {
+              if (disposed || attached !== undefined) return
+              // DSH 0.3 publishes the status table as its own service
+              // (`uiSession.sessionStatus`); older releases hang it off the
+              // `uiSession` service. The dedicated service can arrive after this
+              // plugin applied, so keep probing instead of giving up once.
+              let manager
+              let source
+              try { manager = scope.uiSession } catch (_error) { manager = undefined }
+              source = manager && manager.sessionStatus
+              if (source === undefined && typeof scope.get === 'function') {
+                try { source = scope.get('uiSession.sessionStatus') } catch (_error) { source = undefined }
               }
+              if (!source || typeof source.getSnapshot !== 'function' || typeof source.subscribe !== 'function') {
+                if (!missingLogged) {
+                  debugLog('status-missing', { manager: manager ? 1 : 0 })
+                  missingLogged = true
+                }
+                return
+              }
+              missingLogged = false
+              attached = source
+              statusSource = source
+              const initial = source.getSnapshot()
+              // A request already waiting when this page opened is adopted rather
+              // than folded into the baseline, so closing the app mid-approval and
+              // reopening it does not silence that approval for good.
+              adoptPending(initial)
+              let previous = initial
+              const changed = () => {
+                try {
+                  const next = source.getSnapshot()
+                  remind(previous, next)
+                  previous = next
+                } catch (error) {
+                  console.error('[dsh-harness-orb] session status handling failed', error)
+                }
+              }
+              const dispose = source.subscribe(changed)
+              stop = typeof dispose === 'function' ? dispose : undefined
+              debugLog('status-attached', {})
             }
-            const dispose = source.subscribe(changed)
+            const schedule = () => {
+              if (disposed || attached !== undefined) return
+              retry = setTimeout(() => {
+                attach()
+                schedule()
+              }, 500)
+            }
+            attach()
+            schedule()
             return () => {
+              disposed = true
+              if (retry !== undefined) {
+                try { clearTimeout(retry) } catch (_error) { /* already fired */ }
+              }
+              if (typeof stop === 'function') {
+                try { stop() } catch (_error) { /* already released */ }
+                stop = undefined
+              }
               statusSource = undefined
               forgetAllChases()
-              if (typeof dispose === 'function') dispose()
             }
           }, 'dsh-harness-orb: session status')
         })
