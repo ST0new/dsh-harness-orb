@@ -4,7 +4,7 @@ English | [中文](README.md)
 
 ![Icon](icon.svg)
 
-A reminder plugin for DeepSeek Harness that **actually calls you back**: when a turn finishes, or when DSH is waiting for your approval or answer, it plays a chime and posts a system notification — but only while the window is in the background.
+A reminder plugin for DeepSeek Harness that **actually calls you back**: when a turn finishes, or when DSH is waiting for your approval or answer, it plays a chime and posts a system notification. While the window is in the background it always rings; while the window is in front it still rings for any **other session** you are not reading, and stays quiet only for the session you are viewing.
 
 The green or amber dot in the sidebar is useful only when you happen to look back at the screen. This plugin gets you back from whatever else you are doing.
 
@@ -17,7 +17,7 @@ The green or amber dot in the sidebar is useful only when you happen to look bac
 - **Two moments that trigger a reminder**
   - A turn finishes (including the session you are currently viewing);
   - DSH is waiting for you — tool approvals, agent questions, and any other interaction that needs your confirmation.
-- **Only reminds while the window is in the background**, so it does not interrupt you while you are watching the screen.
+- **Reminds you while the window is in the background, and for any other session while it is in front**; only the session you are currently viewing stays quiet, so the app never interrupts your own reading.
 - **The notification names the session**; clicking it brings the window forward and opens that session.
 - **No limit on repeats**: an unhandled reminder keeps repeating, with gaps widening from 2 minutes up to the limit (15 minutes by default) and then holding that rhythm until you handle it or open that session. Seeing it and walking away still gets you called back.
 - **The longest gap is configurable**: 5 / 10 / 15 / 30 minutes, 15 by default.
@@ -98,7 +98,7 @@ How a custom sound is handled:
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
-The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / window in front, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
+The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / viewing this session, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
 
 ## Behavior
 
@@ -110,12 +110,12 @@ The reminder-sound row also shows **the last reminder's time and outcome** (chim
 | `running` goes from true to false | Remind once (turn finished); repeat while the sidebar shows it unread |
 | `completionUnread` goes from false to true | Remind once, then repeat until you open that session |
 | The request is answered / replaced, the unread flag clears (session opened), or the master switch is turned off | No reminder, and the repeats for that session stop |
-| The window comes back to the front | Nothing rings; the repeat rhythm resets to the shortest gap and returns once you walk away |
+| The window comes back to the front | The session you are viewing stays quiet; other sessions still ring; the repeat rhythm resets to the shortest gap |
 | Inside a quiet window | No chime, no notification; the repeat chain keeps running and resumes at the shortest gap when the window ends |
 
 ```mermaid
 flowchart TD
-    Start["Turn ends or a request appears"] --> First["First reminder (window in the background, outside quiet time)"]
+    Start["Turn ends or a request appears"] --> First["First reminder (window in the background, or another session, outside quiet time)"]
     First --> Check{"Handled?"}
     Check -- Handled / session opened --> Stop["Stop"]
     Check -- Not handled --> Gap["2 → 4 → 8 → limit (15 min by default),<br/>then repeat at that rhythm"]
@@ -126,11 +126,11 @@ flowchart TD
 
 **When a repeat chain stops** (whichever comes first): you handle the request, you open that session (the unread flag clears), it is replaced by a new request in the same session, the master switch is turned off, or the page closes / the plugin unloads. **Coming back to the window does not stop it** — it only resets the gap to 2 minutes, so looking at it once, walking away without handling it, means another chime 2 minutes later.
 
-**The gaps do not widen while the window is in front**: nothing rings there, and a wake that cannot ring no longer consumes a repeat step. Otherwise watching a pending approval for fifteen minutes and then walking away could leave the next reminder fifteen minutes out, which reads as "no reminder at all". While the window is in front the chain keeps polling at the shortest gap, and losing focus or hiding the window restarts it at that shortest gap too.
+**The gaps do not widen while the window is in front**: the viewed session is not interrupted and a wake that cannot ring no longer consumes a repeat step (first reminders for other sessions still ring). Otherwise watching a pending approval for fifteen minutes and then walking away could leave the next reminder fifteen minutes out, which reads as "no reminder at all". While the window is in front the chain keeps polling at the shortest gap, and losing focus or hiding the window restarts it at that shortest gap too.
 
 **Quiet hours**: the fixed daily window (a start after the end crosses midnight — 22:00–08:00 covers the whole night) and the one-off pause (30 minutes / 1 hour / 4 hours / until tomorrow 08:00) both mute the chime and notification but **do not drop the reminder** — the repeat chains keep running; the moment the quiet time ends, the rhythm resets to 2 minutes, so you never wait out a full 15 minutes after quiet hours. If the page is reopened while still inside quiet time, the end-of-window wake-up is re-armed too.
 
-**Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; if the window opens in the background, they ring at once. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
+**Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
 
 **Front-window check**: `document.hidden || !document.hasFocus()`.
 

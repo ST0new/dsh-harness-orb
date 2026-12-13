@@ -192,6 +192,7 @@ window.__ModuleLoader__.load({
           system: '铃声不可用，已用系统提示音',
           muted: '音量为 0，仅弹通知',
           front: '窗口在前台，未响',
+          viewing: '正在查看该会话，未响',
           quiet: '免打扰中，未响',
           failed: '通知未弹出（检查通知权限）',
         }[outcome] || ''),
@@ -272,6 +273,7 @@ window.__ModuleLoader__.load({
           system: 'chime unavailable, system sound used',
           muted: 'volume 0, notification only',
           front: 'window in front, no sound',
+          viewing: 'viewing this session, no sound',
           quiet: 'quiet hours, no sound',
           failed: 'notification did not show (check permission)',
         }[outcome] || ''),
@@ -448,6 +450,25 @@ window.__ModuleLoader__.load({
       } catch (_error) {
         return true
       }
+    }
+
+    /** The Session the main view holds — DSH clears its unread flag for that one. */
+    function isMainView(sessionId) {
+      const row = sessionRow(sessionId)
+      const retained = row && row.retainedBy
+      if (!retained || typeof retained !== 'object') return false
+      return (retained.mainView ?? 0) > 0
+    }
+
+    /**
+     * Ring when the window is away, or when the reminder belongs to a Session the
+     * user is not reading: staying inside the app on another conversation must not
+     * silence a finished or waiting Session.
+     */
+    function shouldRing(sessionId) {
+      if (!settings.enabled) return false
+      if (worthCallingAway()) return true
+      return !isMainView(sessionId)
     }
 
     /* ------------------------------------------------------------------ quiet hours */
@@ -820,8 +841,8 @@ window.__ModuleLoader__.load({
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, interaction, note, volume) {
-      if (!worthCallingAway()) {
-        noteReminder(kind, 'front')
+      if (!shouldRing(sessionId)) {
+        noteReminder(kind, 'viewing')
         return
       }
       if (quietNow()) {
@@ -942,7 +963,7 @@ window.__ModuleLoader__.load({
         // sits at the screen, and walking away afterwards would stay silent far
         // longer than the shortest gap. Keep the chain at the shortest gap until
         // a wake can actually make noise.
-        if (!worthCallingAway() || quietNow()) {
+        if (!shouldRing(sessionId) || quietNow()) {
           current.step = 0
           armChase(sessionId, current)
           return
