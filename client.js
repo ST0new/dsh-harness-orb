@@ -183,6 +183,18 @@ window.__ModuleLoader__.load({
         clipValue: (seconds) => seconds + 's',
         clipStartLabel: '播放起点（秒）',
         clipLengthLabel: '播放时长（秒）',
+        lastReminderPrefix: '最近一次提醒',
+        lastReminderKind: (kind) => kind === 'approval'
+          ? '待审批'
+          : kind === 'question' ? '待回答' : kind === 'done' ? '回合完成' : '需处理',
+        lastReminderOutcome: (outcome) => ({
+          rang: '已响铃并通知',
+          system: '铃声不可用，已用系统提示音',
+          muted: '音量为 0，仅弹通知',
+          front: '窗口在前台，未响',
+          quiet: '免打扰中，未响',
+          failed: '通知未弹出（检查通知权限）',
+        }[outcome] || ''),
         gapTitle: '重复间隔上限',
         gapDesc: '没处理的提醒会一直重复；间隔从 2 分钟起逐步加长，到达这里后按这个节奏重复。',
         gapUnit: (minutes) => minutes + ' 分钟',
@@ -251,6 +263,18 @@ window.__ModuleLoader__.load({
         clipValue: (seconds) => seconds + 's',
         clipStartLabel: 'Clip start (seconds)',
         clipLengthLabel: 'Clip length (seconds)',
+        lastReminderPrefix: 'Last reminder',
+        lastReminderKind: (kind) => kind === 'approval'
+          ? 'approval'
+          : kind === 'question' ? 'question' : kind === 'done' ? 'turn finished' : 'attention',
+        lastReminderOutcome: (outcome) => ({
+          rang: 'chimed and notified',
+          system: 'chime unavailable, system sound used',
+          muted: 'volume 0, notification only',
+          front: 'window in front, no sound',
+          quiet: 'quiet hours, no sound',
+          failed: 'notification did not show (check permission)',
+        }[outcome] || ''),
         gapTitle: 'Longest repeat gap',
         gapDesc: 'Unhandled reminders keep repeating; the gaps widen from 2 minutes and then hold this rhythm.',
         gapUnit: (minutes) => minutes + ' min',
@@ -311,6 +335,8 @@ window.__ModuleLoader__.load({
     let playing
     let permissionAttempts = 0
     let lastChimeAt = 0
+    /** Last reminder attempt, shown on the plugin page so a silent one explains itself. */
+    let lastReminder
     let quietTimer
     let clipSaveTimer
 
@@ -430,6 +456,10 @@ window.__ModuleLoader__.load({
       const hours = Math.floor(minutes / 60)
       const rest = minutes % 60
       return (hours < 10 ? '0' : '') + hours + ':' + (rest < 10 ? '0' : '') + rest
+    }
+
+    function clockLabel(instant) {
+      return minuteLabel(minuteOfDayAt(instant))
     }
 
     function minuteOfDayAt(instant) {
@@ -790,8 +820,14 @@ window.__ModuleLoader__.load({
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, interaction, note, volume) {
-      if (!worthCallingAway()) return
-      if (quietNow()) return
+      if (!worthCallingAway()) {
+        noteReminder(kind, 'front')
+        return
+      }
+      if (quietNow()) {
+        noteReminder(kind, 'quiet')
+        return
+      }
       let chimePlayed = false
       try {
         chimePlayed = playChime(kind, volume) === true
@@ -803,19 +839,25 @@ window.__ModuleLoader__.load({
       const reveal = () => revealSession(sessionId)
       const tag = NOTIFICATION_TAG + ':' + kind + ':' + String(sessionId)
       const suffix = typeof note === 'string' ? note : ''
+      let shown = false
       if (kind === 'approval') {
-        showNotification(copy.approvalTitle, copy.approvalBody(label, interaction && interaction.toolName) + suffix, reveal, tag, chimePlayed)
-        return
+        shown = showNotification(copy.approvalTitle, copy.approvalBody(label, interaction && interaction.toolName) + suffix, reveal, tag, chimePlayed)
+      } else if (kind === 'question') {
+        shown = showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag, chimePlayed)
+      } else if (kind === 'attention') {
+        shown = showNotification(copy.attentionTitle, copy.attentionBody(label) + suffix, reveal, tag, chimePlayed)
+      } else {
+        shown = showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag, chimePlayed)
       }
-      if (kind === 'question') {
-        showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag, chimePlayed)
-        return
-      }
-      if (kind === 'attention') {
-        showNotification(copy.attentionTitle, copy.attentionBody(label) + suffix, reveal, tag, chimePlayed)
-        return
-      }
-      showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag, chimePlayed)
+      if (settings.volume === 0) noteReminder(kind, 'muted')
+      else if (chimePlayed) noteReminder(kind, 'rang')
+      else if (shown) noteReminder(kind, 'system')
+      else noteReminder(kind, 'failed')
+    }
+
+    function noteReminder(kind, outcome) {
+      lastReminder = { kind, outcome, at: Date.now() }
+      notifyUi()
     }
 
     function kindOf(interaction) {
@@ -1420,6 +1462,12 @@ window.__ModuleLoader__.load({
                 }),
                 h('span', { className: 'dsh-orb-value' }, copy.clipValue(entry.length.toFixed(1))),
                 h('span', { className: 'dsh-orb-hint' }, copy.clipHint)),
+            lastReminder === undefined
+              ? null
+              : h('div', { key: 'last', className: 'dsh-orb-desc', role: 'status' },
+                copy.lastReminderPrefix + '：' + clockLabel(lastReminder.at) + ' · '
+                + copy.lastReminderKind(lastReminder.kind) + ' · '
+                + copy.lastReminderOutcome(lastReminder.outcome)),
             status === null
               ? null
               : h('div', {

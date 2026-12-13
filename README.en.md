@@ -98,6 +98,8 @@ How a custom sound is handled:
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
+The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / window in front, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
+
 ## Behavior
 
 **How it detects**: it reads `uiSession.sessionStatus` — the same per-session status the sidebar dots are drawn from, with `running` / `pendingInteraction` / `completionUnread` — and fires on the edges. The Host pushes this status over the page's existing connection, so this is **not polling**: a hidden window throttles timers, but push updates are not affected.
