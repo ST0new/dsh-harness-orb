@@ -173,6 +173,12 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - **Subagents and sessions not listed in the sidebar** are not reminded about.
 - A custom sound shows its **file name**: browsers do not expose the full path for security, and the file content is stored in IndexedDB on this machine.
 
+## Changelog
+
+### 0.0.3
+
+- Support for the latest DeepSeek Harness (0.3). 0.3 split the per-session status into a dedicated `uiSession.sessionStatus` service; the plugin now subscribes to that service directly (the older `uiSession` property still works as a fallback), and reminders work again after the upgrade.
+
 ## Uninstall
 
 Settings → Plugins → remove this plugin (or turn off the switch). The configuration area disappears with it; saved preferences stay in the browser and work again after reinstalling.
