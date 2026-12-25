@@ -31,7 +31,10 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     /** Page-local switches; the reminder has no Host configuration. */
-    const STORAGE_KEY = 'dsh-harness-orb.reminders'
+    /** The pre-split master switch seeds both channels when their own key is absent. */
+    const LEGACY_ENABLED_KEY = 'dsh-harness-orb.reminders'
+    const SOUND_ENABLED_KEY = 'dsh-harness-orb.sound-enabled'
+    const NOTIFY_ENABLED_KEY = 'dsh-harness-orb.notify-enabled'
     const VOLUME_KEY = 'dsh-harness-orb.repeat-volume'
     /** Longest repeat gap, in minutes; persisted as a number. */
     const GAP_KEY = 'dsh-harness-orb.max-gap'
@@ -121,6 +124,7 @@ window.__ModuleLoader__.load({
       '.dsh-orb-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto;',
       '  flex-wrap: wrap; justify-content: flex-end; }',
       '.dsh-orb-action-label { font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-orb-channel { display: inline-flex; align-items: center; gap: 8px; }',
       '.dsh-orb-dash { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
       // A native select paints its own light box on Windows, which turns into
       // white-on-white once the theme makes the label light. Strip the native
@@ -163,8 +167,10 @@ window.__ModuleLoader__.load({
     const COPY = {
       zh: {
         rowTitle: '启用提醒',
-        rowDescription: '关闭后不再响铃或弹通知。',
-        soundOnly: '系统通知不可用，目前只响铃。',
+        rowDescription: '铃声提醒和系统通知可分别开关。',
+        soundSwitch: '铃声提醒',
+        notifySwitch: '系统通知',
+        notifyUnavailable: '系统通知未获授权。',
         notifyTitle: '系统通知',
         notifyDesc: '通知停留时间；「测试通知」只弹通知，不响铃。',
         notifyDwellLabel: '通知停留时间',
@@ -221,6 +227,10 @@ window.__ModuleLoader__.load({
           quiet: '免打扰中，未响',
           rangOnly: '已响铃，通知未弹出',
           failed: '通知未弹出',
+          notified: '仅弹通知（铃声已关）',
+          notifyOnlyFailed: '通知未弹出（铃声已关）',
+          soundOnly: '仅响铃（系统通知已关）',
+          soundOnlyFailed: '铃声未响（系统通知已关）',
         }[outcome] || ''),
         gapTitle: '重复间隔上限',
         gapDesc: '未处理时继续提醒，间隔最长到此。',
@@ -247,8 +257,10 @@ window.__ModuleLoader__.load({
       },
       en: {
         rowTitle: 'Enable reminders',
-        rowDescription: 'Turns off chimes and notifications.',
-        soundOnly: 'No system notification available; chime only.',
+        rowDescription: 'Chimes and system notifications can be switched separately.',
+        soundSwitch: 'Sound reminder',
+        notifySwitch: 'System notifications',
+        notifyUnavailable: 'System notifications are not allowed.',
         notifyTitle: 'System notification',
         notifyDesc: 'How long a notification stays; Test notification shows the card only, without sound.',
         notifyDwellLabel: 'Notification duration',
@@ -305,6 +317,10 @@ window.__ModuleLoader__.load({
           quiet: 'quiet hours, no sound',
           rangOnly: 'chimed, notification did not show',
           failed: 'notification did not show',
+          notified: 'notification only (sound off)',
+          notifyOnlyFailed: 'notification did not show (sound off)',
+          soundOnly: 'chime only (notifications off)',
+          soundOnlyFailed: 'chime failed (notifications off)',
         }[outcome] || ''),
         gapTitle: 'Longest repeat gap',
         gapDesc: 'Repeats while unhandled, at up to this gap.',
@@ -331,8 +347,10 @@ window.__ModuleLoader__.load({
       },
     }
 
+    const legacyEnabled = readFlag(LEGACY_ENABLED_KEY, true)
     const settings = {
-      enabled: readFlag(STORAGE_KEY, true),
+      soundEnabled: readFlag(SOUND_ENABLED_KEY, legacyEnabled),
+      notifyEnabled: readFlag(NOTIFY_ENABLED_KEY, legacyEnabled),
       notifySeconds: readChoice(NOTIFY_DWELL_KEY, NOTIFY_DWELL_CHOICES, NOTIFY_DWELL_DEFAULT),
       escalateVolume: readFlag(VOLUME_KEY, true),
       volume: readNumber(MASTER_VOLUME_KEY, 100, 0, 100),
@@ -475,9 +493,13 @@ window.__ModuleLoader__.load({
       return typeof sessionId === 'string' ? sessionId.slice(-6) : ''
     }
 
+    /** At least one reminder channel is on. */
+    function anyChannelOn() {
+      return settings.soundEnabled || settings.notifyEnabled
+    }
+
     /** The reminder exists for the case where the user is not looking at the app. */
     function worthCallingAway() {
-      if (!settings.enabled) return false
       try {
         return document.hidden || !document.hasFocus()
       } catch (_error) {
@@ -498,8 +520,8 @@ window.__ModuleLoader__.load({
      * user is not reading: staying inside the app on another conversation must not
      * silence a finished or waiting Session.
      */
-    function shouldRing(sessionId) {
-      if (!settings.enabled) return false
+    function shouldRemind(sessionId) {
+      if (!anyChannelOn()) return false
       if (worthCallingAway()) return true
       return !isMainView(sessionId)
     }
@@ -791,11 +813,11 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Ask on a gesture only while the reminder is on, and give up after a couple
+     * Ask on a gesture only while the notification channel is on, and give up after a couple
      * of dismissals instead of re-opening the prompt on every later click.
      */
     function requestNotificationPermission() {
-      if (!settings.enabled) return
+      if (!settings.notifyEnabled) return
       if (notificationPermission() !== 'default') return
       if (permissionAttempts >= PERMISSION_ATTEMPTS) return
       permissionAttempts += 1
@@ -855,7 +877,7 @@ window.__ModuleLoader__.load({
       notification.onclose = () => forgetNotification(tag, notification)
     }
 
-    /** Dismiss every toast this page still holds; used when reminders switch off or unload. */
+    /** Dismiss every toast this page still holds; used when notifications switch off or unload. */
     function closeActiveNotifications() {
       for (const active of activeNotifications.values()) {
         if (active.timer) clearTimeout(active.timer)
@@ -894,8 +916,8 @@ window.__ModuleLoader__.load({
         // Our own chime is the sound; when it could not start (no audio graph,
         // blocked before the first gesture, muted device) fall back to the system
         // notification's own sound instead of a silent toast. Muting on purpose
-        // (volume 0) keeps the toast silent.
-        const silent = settings.volume === 0 ? true : chimePlayed === true
+        // (volume 0 or sound reminders off) keeps the toast silent.
+        const silent = settings.volume === 0 || !settings.soundEnabled || chimePlayed === true
         const options = {
           body,
           tag,
@@ -1038,7 +1060,8 @@ window.__ModuleLoader__.load({
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
     function deliver(kind, sessionId, note, volume) {
-      if (!shouldRing(sessionId)) {
+      if (!anyChannelOn()) return
+      if (!shouldRemind(sessionId)) {
         noteReminder(kind, 'viewing')
         return
       }
@@ -1047,11 +1070,13 @@ window.__ModuleLoader__.load({
         return
       }
       let chimePlayed = false
-      try {
-        chimePlayed = playChime(kind, volume) === true
-      } catch (error) {
-        // The system notification is the reminder that still works without audio.
-        console.error('[dsh-harness-orb] chime failed', error)
+      if (settings.soundEnabled) {
+        try {
+          chimePlayed = playChime(kind, volume) === true
+        } catch (error) {
+          // The system notification is the reminder that still works without audio.
+          console.error('[dsh-harness-orb] chime failed', error)
+        }
       }
       const subject = notificationSubject(sessionId)
       const reveal = () => revealSession(sessionId)
@@ -1064,12 +1089,20 @@ window.__ModuleLoader__.load({
           : kind === 'attention'
             ? copy.attentionTitle
             : copy.doneTitle
-      const shown = showNotification(title, subject + suffix, reveal, tag, chimePlayed)
-      if (settings.volume === 0) noteReminder(kind, shown ? 'muted' : 'failed')
-      else if (chimePlayed && shown) noteReminder(kind, 'rang')
-      else if (chimePlayed) noteReminder(kind, 'rangOnly')
-      else if (shown) noteReminder(kind, 'system')
-      else noteReminder(kind, 'failed')
+      const shown = settings.notifyEnabled
+        ? showNotification(title, subject + suffix, reveal, tag, chimePlayed)
+        : false
+      if (settings.soundEnabled && settings.notifyEnabled) {
+        if (settings.volume === 0) noteReminder(kind, shown ? 'muted' : 'failed')
+        else if (chimePlayed && shown) noteReminder(kind, 'rang')
+        else if (chimePlayed) noteReminder(kind, 'rangOnly')
+        else if (shown) noteReminder(kind, 'system')
+        else noteReminder(kind, 'failed')
+      } else if (settings.notifyEnabled) {
+        noteReminder(kind, shown ? 'notified' : 'notifyOnlyFailed')
+      } else {
+        noteReminder(kind, chimePlayed ? 'soundOnly' : 'soundOnlyFailed')
+      }
     }
 
     function noteReminder(kind, outcome) {
@@ -1145,7 +1178,7 @@ window.__ModuleLoader__.load({
       const timer = setTimeout(() => {
         const current = chases.get(sessionId)
         if (current !== record) return
-        if (!settings.enabled || !notifiable(sessionId)) {
+        if (!anyChannelOn() || !notifiable(sessionId)) {
           forgetChase(sessionId)
           return
         }
@@ -1159,7 +1192,7 @@ window.__ModuleLoader__.load({
         // sits at the screen, and walking away afterwards would stay silent far
         // longer than the shortest gap. Keep the chain at the shortest gap until
         // a wake can actually make noise.
-        if (!shouldRing(sessionId) || quietNow()) {
+        if (!shouldRemind(sessionId) || quietNow()) {
           current.step = 0
           armChase(sessionId, current)
           return
@@ -1211,6 +1244,7 @@ window.__ModuleLoader__.load({
      * app mid-approval or mid-unread would silence that reminder for good.
      */
     function adoptPending(snapshot) {
+      if (!anyChannelOn()) return
       if (!snapshot || typeof snapshot.forEach !== 'function') return
       snapshot.forEach((status, sessionId) => {
         if (!status || !notifiable(sessionId)) return
@@ -1234,6 +1268,7 @@ window.__ModuleLoader__.load({
      * ended while the window was minimized.
      */
     function remind(before, after) {
+      if (!anyChannelOn()) return
       if (!after || typeof after.forEach !== 'function') return
       if (before && typeof before.forEach === 'function') {
         before.forEach((_status, sessionId) => {
@@ -1556,48 +1591,72 @@ window.__ModuleLoader__.load({
       return h('style', null, STYLE)
     }
 
-    /** The on/off switch, rendered on the bundle page. */
+    /** The two channel switches, rendered on the bundle page. */
     function ReminderRow() {
       useLocaleTick()
       useUiTick()
-      const enabled = settings.enabled
-      const toggle = () => {
-        const next = !settings.enabled
-        settings.enabled = next
-        writeFlag(STORAGE_KEY, next)
-        notifyUi()
-        unlockAudio()
-        if (!next) {
-          forgetAllChases()
-          closeActiveNotifications()
-          return
-        }
-        requestNotificationPermission()
-        previewSlot('done')
-        // Reminders that are still unhandled are picked up again from here, so a
-        // switch flipped back on does not leave an old dot silently ignored.
+      const soundOn = settings.soundEnabled
+      const notifyOn = settings.notifyEnabled
+      const adoptWaiting = () => {
+        // A channel that comes back picks up still-waiting reminders, so an old
+        // dot is not silently ignored after both channels were off.
         try {
           if (statusSource) adoptPending(statusSource.getSnapshot())
         } catch (_error) {
           /* A status source gone during the toggle only costs this adoption. */
         }
       }
-      const hint = notificationPermission() === 'granted' ? '' : ' ' + copy.soundOnly
+      const toggleSound = () => {
+        const wasOn = anyChannelOn()
+        const next = !settings.soundEnabled
+        settings.soundEnabled = next
+        writeFlag(SOUND_ENABLED_KEY, next)
+        notifyUi()
+        unlockAudio()
+        if (!next) {
+          stopPlaying()
+        } else {
+          previewSlot('done')
+        }
+        if (!anyChannelOn()) forgetAllChases()
+        else if (next && !wasOn) adoptWaiting()
+      }
+      const toggleNotify = () => {
+        const wasOn = anyChannelOn()
+        const next = !settings.notifyEnabled
+        settings.notifyEnabled = next
+        writeFlag(NOTIFY_ENABLED_KEY, next)
+        notifyUi()
+        if (!next) closeActiveNotifications()
+        if (next) requestNotificationPermission()
+        if (!anyChannelOn()) forgetAllChases()
+        else if (next && !wasOn) adoptWaiting()
+      }
+      const hint = settings.notifyEnabled && notificationPermission() !== 'granted'
+        ? ' ' + copy.notifyUnavailable
+        : ''
+      const channelSwitch = (key, label, checked, onClick) => h('span', {
+        key,
+        className: 'dsh-orb-channel',
+      },
+      h('span', { className: 'dsh-orb-action-label' }, label),
+      h('button', {
+        type: 'button',
+        className: 'dsh-orb-switch',
+        role: 'switch',
+        'aria-checked': checked,
+        'aria-label': label,
+        onClick,
+      }, h('span', { className: 'dsh-orb-knob' })))
       return h(React.Fragment, null,
         h(Styles, { key: 'style' }),
         h('div', { key: 'row', className: 'dsh-orb-row' },
           h('div', { key: 'text', className: 'dsh-orb-text' },
             h('div', { className: 'dsh-orb-title' }, copy.rowTitle),
             h('div', { className: 'dsh-orb-desc' }, copy.rowDescription + hint)),
-          h('button', {
-            key: 'switch',
-            type: 'button',
-            className: 'dsh-orb-switch',
-            role: 'switch',
-            'aria-checked': enabled,
-            'aria-label': copy.rowTitle,
-            onClick: toggle,
-          }, h('span', { className: 'dsh-orb-knob' }))))
+          h('div', { key: 'channels', className: 'dsh-orb-actions' },
+            channelSwitch('sound', copy.soundSwitch, soundOn, toggleSound),
+            channelSwitch('notify', copy.notifySwitch, notifyOn, toggleNotify))))
     }
 
     /** Bundle page row: how long a system notification stays, plus a one-click test. */
@@ -2050,7 +2109,7 @@ window.__ModuleLoader__.load({
       useLocaleTick()
       useUiTick()
       if (props && props.view === 'summary') {
-        return h('span', null, settings.enabled ? copy.summaryOn : copy.summaryOff)
+        return h('span', null, anyChannelOn() ? copy.summaryOn : copy.summaryOff)
       }
       return h('div', {
         style: { display: 'flex', flexDirection: 'column', width: '100%' },
