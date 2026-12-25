@@ -162,7 +162,7 @@ window.__ModuleLoader__.load({
         notifySeconds: (seconds) => seconds + ' 秒',
         notifyTest: '测试通知',
         notifyTestTitle: '测试通知',
-        notifyTestBody: '这是一条测试通知，用来确认系统通知能正常弹出。',
+        notifyTestBody: '这是一条测试通知。',
         notifySent: '已发送测试通知。',
         notifyBlocked: '通知没有弹出来：请检查系统或浏览器的通知权限。',
         soundTitle: '提醒提示音',
@@ -232,15 +232,13 @@ window.__ModuleLoader__.load({
         quietResume: '恢复提醒',
         quietEqual: '开始和结束相同，等于没有免打扰',
         doneTitle: '回合完成',
-        doneBody: (session) => '「' + session + '」这一轮已经跑完了。',
+        doneBody: (session) => '「' + session + '」',
         approvalTitle: '等待你的批准',
-        approvalBody: (session, tool) => tool
-          ? '「' + session + '」的「' + tool + '」调用在等你批准。'
-          : '「' + session + '」有工具调用在等你批准。',
+        approvalBody: (session) => '「' + session + '」',
         questionTitle: '等待你的回答',
-        questionBody: (session) => '「' + session + '」在等你回答问题。',
+        questionBody: (session) => '「' + session + '」',
         attentionTitle: '需要你处理',
-        attentionBody: (session) => '「' + session + '」在等你处理。',
+        attentionBody: (session) => '「' + session + '」',
       },
       en: {
         rowTitle: 'Turn and waiting reminders',
@@ -253,7 +251,7 @@ window.__ModuleLoader__.load({
         notifySeconds: (seconds) => seconds + ' s',
         notifyTest: 'Test notification',
         notifyTestTitle: 'Test notification',
-        notifyTestBody: 'This is a test notification, to confirm system notifications can appear.',
+        notifyTestBody: 'This is a test notification.',
         notifySent: 'Test notification sent.',
         notifyBlocked: 'The notification did not appear — check the system or browser notification permission.',
         soundTitle: 'Reminder sound',
@@ -323,15 +321,13 @@ window.__ModuleLoader__.load({
         quietResume: 'Resume',
         quietEqual: 'Start equals end, so nothing is quiet',
         doneTitle: 'Turn finished',
-        doneBody: (session) => '"' + session + '" finished its turn.',
+        doneBody: (session) => '"' + session + '"',
         approvalTitle: 'Waiting for your approval',
-        approvalBody: (session, tool) => tool
-          ? 'The "' + tool + '" call in "' + session + '" is waiting for your decision.'
-          : 'A tool call in "' + session + '" is waiting for your decision.',
+        approvalBody: (session) => '"' + session + '"',
         questionTitle: 'Waiting for your answer',
-        questionBody: (session) => '"' + session + '" is waiting for your answer.',
+        questionBody: (session) => '"' + session + '"',
         attentionTitle: 'Needs your attention',
-        attentionBody: (session) => '"' + session + '" is waiting for you.',
+        attentionBody: (session) => '"' + session + '"',
       },
     }
 
@@ -1024,7 +1020,7 @@ window.__ModuleLoader__.load({
       const suffix = typeof note === 'string' ? note : ''
       let shown = false
       if (kind === 'approval') {
-        shown = showNotification(copy.approvalTitle, copy.approvalBody(label, interaction && interaction.toolName) + suffix, reveal, tag, chimePlayed)
+        shown = showNotification(copy.approvalTitle, copy.approvalBody(label) + suffix, reveal, tag, chimePlayed)
       } else if (kind === 'question') {
         shown = showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag, chimePlayed)
       } else if (kind === 'attention') {
