@@ -119,11 +119,9 @@ window.__ModuleLoader__.load({
       '  flex-wrap: wrap; justify-content: flex-end; }',
       '.dsh-orb-action-label { font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }',
       '.dsh-orb-channel { display: inline-flex; align-items: center; gap: 8px; }',
-      '.dsh-orb-row[data-disabled="true"] .dsh-orb-text { opacity: 0.45; }',
+      '.dsh-orb-field { display: inline-flex; align-items: center; gap: 8px; }',
+      '.dsh-orb-field[data-disabled="true"] .dsh-orb-action-label { opacity: 0.45; }',
       '.dsh-orb-select:disabled { opacity: 0.45; cursor: not-allowed; }',
-      '.dsh-orb-group { display: flex; flex-direction: column; }',
-      '.dsh-orb-group-title { padding: 18px 0 0; font-size: 14px; font-weight: 500; line-height: 22px;',
-      '  color: var(--dsw-alias-label-secondary); }',
       '.dsh-orb-dash { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
       // A native select paints its own light box on Windows, which turns into
       // white-on-white once the theme makes the label light. Strip the native
@@ -1933,11 +1931,12 @@ window.__ModuleLoader__.load({
           })))
     }
 
-    /** Bundle page row: whether an unhandled reminder enters the repeat chain. */
-    function RepeatEnabledRow() {
+    /** Bundle page row: the three repeat settings share one compact row. */
+    function RepeatGroup() {
       useLocaleTick()
       useUiTick()
       const enabled = settings.repeatEnabled
+      const locked = !enabled
       const toggle = () => {
         const next = !settings.repeatEnabled
         settings.repeatEnabled = next
@@ -1953,28 +1952,7 @@ window.__ModuleLoader__.load({
           /* A status source gone during the toggle only costs this adoption. */
         }
       }
-      return h('div', { className: 'dsh-orb-row' },
-        h('div', { key: 'text', className: 'dsh-orb-text' },
-          h('div', { className: 'dsh-orb-title' }, copy.repeatEnabledTitle),
-          h('div', { className: 'dsh-orb-desc' }, copy.repeatEnabledDesc)),
-        h('div', { key: 'actions', className: 'dsh-orb-actions' },
-          h('button', {
-            key: 'switch',
-            type: 'button',
-            className: 'dsh-orb-switch',
-            role: 'switch',
-            'aria-checked': enabled,
-            'aria-label': copy.repeatEnabledTitle,
-            onClick: toggle,
-          }, h('span', { className: 'dsh-orb-knob' }))))
-    }
-
-    /** Bundle page row: the fixed wait between repeated reminders. */
-    function RepeatGapRow() {
-      useLocaleTick()
-      useUiTick()
-      const locked = !settings.repeatEnabled
-      const pick = (event) => {
+      const pickInterval = (event) => {
         if (locked) return
         const next = Number(event.target.value)
         if (!REPEAT_INTERVAL_CHOICES.includes(next)) return
@@ -1982,34 +1960,7 @@ window.__ModuleLoader__.load({
         writeValue(REPEAT_INTERVAL_KEY, next)
         notifyUi()
       }
-      return h('div', {
-        className: 'dsh-orb-row',
-        'data-disabled': locked ? 'true' : undefined,
-      },
-        h('div', { key: 'text', className: 'dsh-orb-text' },
-          h('div', { className: 'dsh-orb-title' }, copy.repeatGapTitle),
-          h('div', { className: 'dsh-orb-desc' }, copy.repeatGapDesc)),
-        h('div', { key: 'actions', className: 'dsh-orb-actions' },
-          h('span', { key: 'gap', className: 'dsh-orb-select-wrap' },
-            h('select', {
-              className: 'dsh-orb-select',
-              value: String(settings.repeatInterval),
-              disabled: locked,
-              'aria-label': copy.repeatGapTitle,
-              onChange: pick,
-            }, REPEAT_INTERVAL_CHOICES.map(seconds => h('option', {
-              key: seconds,
-              value: String(seconds),
-            }, copy.repeatIntervalLabel(seconds)))),
-            chevron())))
-    }
-
-    /** Bundle page row: how many repeats an unhandled reminder may send. */
-    function RepeatCountRow() {
-      useLocaleTick()
-      useUiTick()
-      const locked = !settings.repeatEnabled
-      const pick = (event) => {
+      const pickCount = (event) => {
         if (locked) return
         const next = Number(event.target.value)
         if (!REPEAT_COUNT_CHOICES.includes(next)) return
@@ -2018,40 +1969,62 @@ window.__ModuleLoader__.load({
         notifyUi()
       }
       return h('div', {
+        key: 'repeat',
         className: 'dsh-orb-row',
-        'data-disabled': locked ? 'true' : undefined,
+        role: 'group',
+        'aria-label': copy.repeatGroupTitle,
       },
-        h('div', { key: 'text', className: 'dsh-orb-text' },
-          h('div', { className: 'dsh-orb-title' }, copy.repeatCountTitle),
-          h('div', { className: 'dsh-orb-desc' }, copy.repeatCountDesc)),
-        h('div', { key: 'actions', className: 'dsh-orb-actions' },
-          h('span', { key: 'count', className: 'dsh-orb-select-wrap' },
+      h('div', { key: 'text', className: 'dsh-orb-text' },
+        h('div', { className: 'dsh-orb-title' }, copy.repeatGroupTitle)),
+      h('div', { key: 'actions', className: 'dsh-orb-actions' },
+        h('span', { key: 'enabled', className: 'dsh-orb-field', title: copy.repeatEnabledDesc },
+          h('span', { className: 'dsh-orb-action-label' }, copy.repeatEnabledTitle),
+          h('button', {
+            type: 'button',
+            className: 'dsh-orb-switch',
+            role: 'switch',
+            'aria-checked': enabled,
+            'aria-label': copy.repeatEnabledTitle,
+            onClick: toggle,
+          }, h('span', { className: 'dsh-orb-knob' }))),
+        h('span', {
+          key: 'interval',
+          className: 'dsh-orb-field',
+          title: copy.repeatGapDesc,
+          'data-disabled': locked ? 'true' : undefined,
+        },
+          h('span', { className: 'dsh-orb-action-label' }, copy.repeatGapTitle),
+          h('span', { key: 'interval-select', className: 'dsh-orb-select-wrap' },
+            h('select', {
+              className: 'dsh-orb-select',
+              value: String(settings.repeatInterval),
+              disabled: locked,
+              'aria-label': copy.repeatGapTitle,
+              onChange: pickInterval,
+            }, REPEAT_INTERVAL_CHOICES.map(seconds => h('option', {
+              key: seconds,
+              value: String(seconds),
+            }, copy.repeatIntervalLabel(seconds)))),
+            chevron())),
+        h('span', {
+          key: 'count',
+          className: 'dsh-orb-field',
+          title: copy.repeatCountDesc,
+          'data-disabled': locked ? 'true' : undefined,
+        },
+          h('span', { className: 'dsh-orb-action-label' }, copy.repeatCountTitle),
+          h('span', { key: 'count-select', className: 'dsh-orb-select-wrap' },
             h('select', {
               className: 'dsh-orb-select',
               value: String(settings.repeatCount),
               disabled: locked,
               'aria-label': copy.repeatCountTitle,
-              onChange: pick,
+              onChange: pickCount,
             }, REPEAT_COUNT_CHOICES.map(count => h('option', {
               key: count,
               value: String(count),
             }, copy.repeatCountLabel(count)))),
-            chevron())))
-    }
-
-    /** Bundle page group: the three repeat settings under one heading. */
-    function RepeatGroup() {
-      useLocaleTick()
-      return h('div', {
-        key: 'repeat',
-        className: 'dsh-orb-group',
-        role: 'group',
-        'aria-label': copy.repeatGroupTitle,
-      },
-      h('div', { key: 'title', className: 'dsh-orb-group-title' }, copy.repeatGroupTitle),
-      h(RepeatEnabledRow, { key: 'enabled' }),
-      h(RepeatGapRow, { key: 'interval' }),
-      h(RepeatCountRow, { key: 'count' }))
+            chevron()))))
     }
 
     /**

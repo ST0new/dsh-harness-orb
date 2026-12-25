@@ -94,7 +94,7 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 
 The two switches in **Enable reminders** are independent: sound alone never shows a notification; system notifications alone stay silent; both off stops reminders until one is turned back on. Both **Test** buttons are manual actions and work regardless of these switches.
 
-**Repeat settings** groups the three controls: turn on **Repeat reminders**, then set the fixed **Repeat interval** and how many **Repeat count** repeats follow the first reminder. With **Repeat reminders** off, neither the interval nor the count applies; both dropdowns are disabled and no repeat chain starts.
+**Repeat settings** takes one row: the group name on the left, then the **Repeat reminders** switch, **Repeat interval**, and **Repeat count** on the right. Turn on Repeat reminders, then set the fixed interval and how many repeats follow the first reminder. With Repeat reminders off, neither the interval nor the count applies; both dropdowns are disabled and no repeat chain starts. Their previous descriptions are now hover hints instead of taking page space.
 
 The quiet-hours row shows its status only while daily quiet hours or a pause is active, for example "Daily 22:00–08:00 (next day) · Paused until 23:40".
 
@@ -208,6 +208,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - Streamlined the sound and notification settings: both buttons are now named **Test**; Last reminder moved out of settings into a browser-console log; the separate plugin volume slider is gone (volume follows the system), while Louder on repeats stays.
 - Grouped repeat settings under **Repeat settings**: **Repeat reminders** must be on before either dropdown can be changed, and off means no repeat chain. The interval is fixed at 30 s / 1 / 3 / 5 / 10 minutes; **Repeat count** allows 1–10 repeats after the first reminder. The old doubling backoff and gap cap are gone.
 - The notification body now labels the first line with "Session:" and keeps "workspace · Session: session name" there; repeated reminders put "Reminder again · waiting N min" on a second line. The four titles became This turn is done / Approval needed / Answer needed / Confirmation needed.
+- Merged the repeat settings into one row: **Repeat settings** on the left, with the Repeat reminders switch, Repeat interval and Repeat count on the right; their old descriptions moved to hover hints.
 
 ## Uninstall
 
