@@ -36,13 +36,14 @@ window.__ModuleLoader__.load({
     const SOUND_ENABLED_KEY = 'dsh-harness-orb.sound-enabled'
     const NOTIFY_ENABLED_KEY = 'dsh-harness-orb.notify-enabled'
     const VOLUME_KEY = 'dsh-harness-orb.repeat-volume'
-    /** Whether unhandled reminders keep chasing, and the first repeat wait in minutes. */
+    /** Whether unhandled reminders keep chasing, how often, and for how many repeats. */
     const REPEAT_ENABLED_KEY = 'dsh-harness-orb.repeat-enabled'
-    const REPEAT_GAP_KEY = 'dsh-harness-orb.repeat-gap'
-    const REPEAT_GAP_DEFAULT = 2
-    const REPEAT_GAP_CHOICES = [1, 2, 5, 10, 15, 30]
-    /** Longest repeat gap, in minutes; persisted as a number. */
-    const GAP_KEY = 'dsh-harness-orb.max-gap'
+    const REPEAT_INTERVAL_KEY = 'dsh-harness-orb.repeat-interval'
+    const REPEAT_INTERVAL_DEFAULT = 60
+    const REPEAT_INTERVAL_CHOICES = [30, 60, 180, 300, 600]
+    const REPEAT_COUNT_KEY = 'dsh-harness-orb.repeat-count'
+    const REPEAT_COUNT_DEFAULT = 3
+    const REPEAT_COUNT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     /** Daily quiet window. */
     const QUIET_KEY = 'dsh-harness-orb.quiet-daily'
     const QUIET_FROM_KEY = 'dsh-harness-orb.quiet-from'
@@ -67,9 +68,6 @@ window.__ModuleLoader__.load({
     const NOTIFICATION_TAG = 'dsh-harness-orb'
     /** Two reminders closer together than this share one chime. */
     const CHIME_GAP_MS = 350
-    /** The widest repeat gap the user can pick, and the one a fresh install uses. */
-    const MAX_GAP_DEFAULT = 15
-    const MAX_GAP_CHOICES = [5, 10, 15, 30]
     /** Daily quiet window, as minutes after midnight; start after end crosses midnight. */
     const QUIET_FROM_DEFAULT = 22 * 60
     const QUIET_TO_DEFAULT = 8 * 60
@@ -123,6 +121,9 @@ window.__ModuleLoader__.load({
       '.dsh-orb-channel { display: inline-flex; align-items: center; gap: 8px; }',
       '.dsh-orb-row[data-disabled="true"] .dsh-orb-text { opacity: 0.45; }',
       '.dsh-orb-select:disabled { opacity: 0.45; cursor: not-allowed; }',
+      '.dsh-orb-group { display: flex; flex-direction: column; }',
+      '.dsh-orb-group-title { padding: 18px 0 0; font-size: 14px; font-weight: 500; line-height: 22px;',
+      '  color: var(--dsw-alias-label-secondary); }',
       '.dsh-orb-dash { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }',
       // A native select paints its own light box on Windows, which turns into
       // white-on-white once the theme makes the label light. Strip the native
@@ -197,7 +198,7 @@ window.__ModuleLoader__.load({
         soundUndecodable: '无法解码，仍用原提示音。',
         soundTooBig: '文件超过 4 MB。',
         soundDiskFailed: '无法保存到本机，刷新后会恢复原提示音。',
-        repeatAgain: '（再次提醒）',
+        waitingForSeconds: (seconds) => '（已等 ' + seconds + ' 秒）',
         waitingFor: (minutes) => '（已等 ' + minutes + ' 分钟）',
         stillWaiting: '（仍在等你处理）',
         repeatSoundTitle: '重复时加大音量',
@@ -226,13 +227,15 @@ window.__ModuleLoader__.load({
         soundOnly: '仅响铃（系统通知已关）',
         soundOnlyFailed: '铃声未响（系统通知已关）',
         }[outcome] || ''),
+        repeatGroupTitle: '重复配置',
         repeatEnabledTitle: '支持重复',
         repeatEnabledDesc: '开启后，未处理的提醒会继续重复。',
         repeatGapTitle: '重复的间隔',
-        repeatGapDesc: '第一次重复前等多久；之后每次翻倍。',
-        gapTitle: '重复间隔上限',
-        gapDesc: '每次重复的间隔翻倍，最长到此。',
-        gapUnit: (minutes) => minutes + ' 分钟',
+        repeatGapDesc: '每隔多久重复一次（固定间隔）。',
+        repeatCountTitle: '重复次数',
+        repeatCountDesc: '首次提醒后，再重复多少次。',
+        repeatIntervalLabel: (seconds) => seconds < 60 ? seconds + ' 秒' : (seconds / 60) + ' 分钟',
+        repeatCountLabel: (count) => count + ' 次',
         quietTitle: '免打扰',
         quietDesc: '期间不响铃、不弹通知；结束后继续提醒。',
         quietDaily: '每日免打扰',
@@ -287,7 +290,7 @@ window.__ModuleLoader__.load({
         soundUndecodable: 'Could not decode this file; keeping the previous sound.',
         soundTooBig: 'File is over the 4 MB limit.',
         soundDiskFailed: 'Could not save it here; the previous sound returns after a reload.',
-        repeatAgain: ' (reminder again)',
+        waitingForSeconds: (seconds) => ' (waiting ' + seconds + ' s)',
         waitingFor: (minutes) => ' (waiting ' + minutes + ' min)',
         stillWaiting: ' (still waiting for you)',
         repeatSoundTitle: 'Louder on repeats',
@@ -316,13 +319,15 @@ window.__ModuleLoader__.load({
           soundOnly: 'chime only (notifications off)',
           soundOnlyFailed: 'chime failed (notifications off)',
         }[outcome] || ''),
+        repeatGroupTitle: 'Repeat settings',
         repeatEnabledTitle: 'Repeat reminders',
         repeatEnabledDesc: 'When on, unhandled reminders keep repeating.',
         repeatGapTitle: 'Repeat interval',
-        repeatGapDesc: 'How long to wait before the first repeat; it doubles after that.',
-        gapTitle: 'Longest repeat gap',
-        gapDesc: 'Each repeat doubles the interval, up to this gap.',
-        gapUnit: (minutes) => minutes + ' min',
+        repeatGapDesc: 'How long between repeat reminders (fixed interval).',
+        repeatCountTitle: 'Repeat count',
+        repeatCountDesc: 'How many times to repeat after the first reminder.',
+        repeatIntervalLabel: (seconds) => seconds < 60 ? seconds + ' s' : (seconds / 60) + ' min',
+        repeatCountLabel: (count) => count + (count === 1 ? ' time' : ' times'),
         quietTitle: 'Quiet hours',
         quietDesc: 'No chime or notification during this time; reminders resume afterwards.',
         quietDaily: 'Daily quiet hours',
@@ -346,15 +351,14 @@ window.__ModuleLoader__.load({
     }
 
     const legacyEnabled = readFlag(LEGACY_ENABLED_KEY, true)
-    const loadedMaxGap = readChoice(GAP_KEY, MAX_GAP_CHOICES, MAX_GAP_DEFAULT)
     const settings = {
       soundEnabled: readFlag(SOUND_ENABLED_KEY, legacyEnabled),
       notifyEnabled: readFlag(NOTIFY_ENABLED_KEY, legacyEnabled),
       notifySeconds: readChoice(NOTIFY_DWELL_KEY, NOTIFY_DWELL_CHOICES, NOTIFY_DWELL_DEFAULT),
       escalateVolume: readFlag(VOLUME_KEY, true),
       repeatEnabled: readFlag(REPEAT_ENABLED_KEY, true),
-      repeatGap: Math.min(readChoice(REPEAT_GAP_KEY, REPEAT_GAP_CHOICES, REPEAT_GAP_DEFAULT), loadedMaxGap),
-      maxGap: loadedMaxGap,
+      repeatInterval: readChoice(REPEAT_INTERVAL_KEY, REPEAT_INTERVAL_CHOICES, REPEAT_INTERVAL_DEFAULT),
+      repeatCount: readChoice(REPEAT_COUNT_KEY, REPEAT_COUNT_CHOICES, REPEAT_COUNT_DEFAULT),
       quietDaily: readFlag(QUIET_KEY, false),
       quietFrom: readMinuteOfDay(QUIET_FROM_KEY, QUIET_FROM_DEFAULT),
       quietTo: readMinuteOfDay(QUIET_TO_KEY, QUIET_TO_DEFAULT),
@@ -369,7 +373,7 @@ window.__ModuleLoader__.load({
     const copyWatchers = new Set()
     /** Re-render hooks for the two places the same preferences render. */
     const uiWatchers = new Set()
-    /** sessionId -> { kind, key, since, step, timer }, one chased reminder per Session. */
+    /** sessionId -> { kind, key, since, repeats, timer }, one chased reminder per Session. */
     const chases = new Map()
     /** tag -> { notification, timer }: system notifications this page is holding on screen. */
     const activeNotifications = new Map()
@@ -1120,9 +1124,8 @@ window.__ModuleLoader__.load({
       for (const sessionId of [...chases.keys()]) forgetChase(sessionId)
     }
 
-    function chaseGap(step) {
-      const minutes = Math.min(settings.maxGap, settings.repeatGap * Math.pow(2, step))
-      return minutes * 60 * 1000
+    function repeatDelay() {
+      return settings.repeatInterval * 1000
     }
 
     /** Whatever still waits on this Session, read fresh at wake-up time. */
@@ -1147,8 +1150,8 @@ window.__ModuleLoader__.load({
 
     /** A repeat says how long it has waited, so a late notification explains itself. */
     function repeatNote(record) {
-      const minutes = Math.round((Date.now() - record.since) / 60000)
-      return minutes < 2 ? copy.repeatAgain : copy.waitingFor(minutes)
+      const seconds = Math.max(1, Math.round((Date.now() - record.since) / 1000))
+      return seconds < 60 ? copy.waitingForSeconds(seconds) : copy.waitingFor(Math.round(seconds / 60))
     }
 
     /**
@@ -1165,25 +1168,27 @@ window.__ModuleLoader__.load({
           forgetChase(sessionId)
           return
         }
+        if (current.repeats >= settings.repeatCount) {
+          forgetChase(sessionId)
+          return
+        }
         const live = liveReminder(current, sessionId)
         if (!live) {
           forgetChase(sessionId)
           return
         }
         // A wake that cannot ring (window in front, or quiet hours) must not
-        // consume a repeat step: the gap would widen to the limit while the user
-        // sits at the screen, and walking away afterwards would stay silent far
-        // longer than the first repeat interval. Keep the chain at that interval until
-        // a wake can actually make noise.
+        // consume one of the limited repeats. Keep the chain armed until a wake
+        // can actually make noise.
         if (!shouldRemind(sessionId) || quietNow()) {
-          current.step = 0
           armChase(sessionId, current)
           return
         }
-        deliver(live.kind, sessionId, repeatNote(current), volumeFor(current.step + 1))
-        current.step += 1
-        armChase(sessionId, current)
-      }, chaseGap(record.step))
+        deliver(live.kind, sessionId, repeatNote(current), volumeFor(current.repeats + 1))
+        current.repeats += 1
+        if (current.repeats < settings.repeatCount) armChase(sessionId, current)
+        else forgetChase(sessionId)
+      }, repeatDelay())
       record.timer = timer
       chases.set(sessionId, record)
     }
@@ -1198,20 +1203,18 @@ window.__ModuleLoader__.load({
       const existing = chases.get(sessionId)
       if (existing !== undefined && existing.kind === kind && existing.key === key) return
       forgetChase(sessionId)
-      const record = { kind, key, since: Date.now(), step: 0, timer: undefined }
+      const record = { kind, key, since: Date.now(), repeats: 0, timer: undefined }
       armChase(sessionId, record)
     }
 
     /**
-     * The window is in front again: the user has had their chance to look, so the
-     * gaps start over. Walking away again then rings after the first repeat interval instead
-     * of waiting out a chain that had already grown to an hour.
+     * Re-arm from the full fixed interval without touching the number of repeats
+     * already used. Focus or visibility changes must not extend the repeat count.
      */
     function restartChases() {
       if (!settings.repeatEnabled) return
       for (const sessionId of [...chases.keys()]) {
         const record = chases.get(sessionId)
-        record.step = 0
         if (record.timer !== undefined) {
           try {
             clearTimeout(record.timer)
@@ -1960,7 +1963,7 @@ window.__ModuleLoader__.load({
           }, h('span', { className: 'dsh-orb-knob' }))))
     }
 
-    /** Bundle page row: the first repeat wait; later gaps double from here. */
+    /** Bundle page row: the fixed wait between repeated reminders. */
     function RepeatGapRow() {
       useLocaleTick()
       useUiTick()
@@ -1968,13 +1971,9 @@ window.__ModuleLoader__.load({
       const pick = (event) => {
         if (locked) return
         const next = Number(event.target.value)
-        if (!REPEAT_GAP_CHOICES.includes(next)) return
-        settings.repeatGap = next
-        writeValue(REPEAT_GAP_KEY, next)
-        if (next > settings.maxGap) {
-          settings.maxGap = next
-          writeValue(GAP_KEY, next)
-        }
+        if (!REPEAT_INTERVAL_CHOICES.includes(next)) return
+        settings.repeatInterval = next
+        writeValue(REPEAT_INTERVAL_KEY, next)
         notifyUi()
       }
       return h('div', {
@@ -1988,32 +1987,28 @@ window.__ModuleLoader__.load({
           h('span', { key: 'gap', className: 'dsh-orb-select-wrap' },
             h('select', {
               className: 'dsh-orb-select',
-              value: String(settings.repeatGap),
+              value: String(settings.repeatInterval),
               disabled: locked,
               'aria-label': copy.repeatGapTitle,
               onChange: pick,
-            }, REPEAT_GAP_CHOICES.map(minutes => h('option', {
-              key: minutes,
-              value: String(minutes),
-            }, copy.gapUnit(minutes)))),
+            }, REPEAT_INTERVAL_CHOICES.map(seconds => h('option', {
+              key: seconds,
+              value: String(seconds),
+            }, copy.repeatIntervalLabel(seconds)))),
             chevron())))
     }
 
-    /** Bundle page row: how wide the repeat gaps may become. */
-    function IntervalRow() {
+    /** Bundle page row: how many repeats an unhandled reminder may send. */
+    function RepeatCountRow() {
       useLocaleTick()
       useUiTick()
       const locked = !settings.repeatEnabled
       const pick = (event) => {
         if (locked) return
         const next = Number(event.target.value)
-        if (!MAX_GAP_CHOICES.includes(next)) return
-        settings.maxGap = next
-        if (next < settings.repeatGap) {
-          settings.repeatGap = next
-          writeValue(REPEAT_GAP_KEY, next)
-        }
-        writeValue(GAP_KEY, settings.maxGap)
+        if (!REPEAT_COUNT_CHOICES.includes(next)) return
+        settings.repeatCount = next
+        writeValue(REPEAT_COUNT_KEY, next)
         notifyUi()
       }
       return h('div', {
@@ -2021,21 +2016,36 @@ window.__ModuleLoader__.load({
         'data-disabled': locked ? 'true' : undefined,
       },
         h('div', { key: 'text', className: 'dsh-orb-text' },
-          h('div', { className: 'dsh-orb-title' }, copy.gapTitle),
-          h('div', { className: 'dsh-orb-desc' }, copy.gapDesc)),
+          h('div', { className: 'dsh-orb-title' }, copy.repeatCountTitle),
+          h('div', { className: 'dsh-orb-desc' }, copy.repeatCountDesc)),
         h('div', { key: 'actions', className: 'dsh-orb-actions' },
-          h('span', { className: 'dsh-orb-select-wrap' },
+          h('span', { key: 'count', className: 'dsh-orb-select-wrap' },
             h('select', {
               className: 'dsh-orb-select',
-              value: String(settings.maxGap),
+              value: String(settings.repeatCount),
               disabled: locked,
-              'aria-label': copy.gapTitle,
+              'aria-label': copy.repeatCountTitle,
               onChange: pick,
-            }, MAX_GAP_CHOICES.map(minutes => h('option', {
-              key: minutes,
-              value: String(minutes),
-            }, copy.gapUnit(minutes)))),
+            }, REPEAT_COUNT_CHOICES.map(count => h('option', {
+              key: count,
+              value: String(count),
+            }, copy.repeatCountLabel(count)))),
             chevron())))
+    }
+
+    /** Bundle page group: the three repeat settings under one heading. */
+    function RepeatGroup() {
+      useLocaleTick()
+      return h('div', {
+        key: 'repeat',
+        className: 'dsh-orb-group',
+        role: 'group',
+        'aria-label': copy.repeatGroupTitle,
+      },
+      h('div', { key: 'title', className: 'dsh-orb-group-title' }, copy.repeatGroupTitle),
+      h(RepeatEnabledRow, { key: 'enabled' }),
+      h(RepeatGapRow, { key: 'interval' }),
+      h(RepeatCountRow, { key: 'count' }))
     }
 
     /**
@@ -2159,9 +2169,7 @@ window.__ModuleLoader__.load({
       h(ReminderRow, { key: 'reminder' }),
       h(SoundRow, { key: 'sound' }),
       h(NotifyRow, { key: 'notify' }),
-      h(RepeatEnabledRow, { key: 'repeat-enabled' }),
-      h(RepeatGapRow, { key: 'repeat-gap' }),
-      h(IntervalRow, { key: 'interval' }),
+      h(RepeatGroup, { key: 'repeat' }),
       h(QuietRow, { key: 'quiet' }))
     }
 
@@ -2211,9 +2219,8 @@ window.__ModuleLoader__.load({
         // Follow the status table from apply() directly; see watchSessionStatus().
         const stopStatus = watchSessionStatus(ctx)
         ctx.effect(() => () => stopStatus(), 'dsh-harness-orb: session status cleanup')
-        // Front or away: either way a pending reminder restarts at the first
-        // repeat interval, so the first ring after walking away does not wait out
-        // a chain that had widened while the user was at the screen.
+        // Front or away: re-arm a pending chase from the full fixed interval
+        // without resetting how many repeats it has already used.
         ctx.effect(() => {
           const onFocus = () => {
             restartChases()
