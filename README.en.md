@@ -20,10 +20,10 @@ The green or amber dot in the sidebar is useful only when you happen to look bac
 - **Reminds you while the window is in the background, and for any other session while it is in front**; only the session you are currently viewing stays quiet, so the app never interrupts your own reading.
 - **The notification names the session**; clicking it opens that session, and in DSH Desktop a minimized or covered window is restored and brought to the front.
 - **System notifications carry the plugin icon**, stay for a configurable time (5 / 10 / 30 / 60 seconds, 10 by default), and close when that time is up; a **Test** button on the plugin page confirms that system notifications appear without waiting for a real reminder.
-- **No limit on repeats**: an unhandled reminder keeps repeating, with gaps widening from 2 minutes up to the limit (15 minutes by default) and then holding that rhythm until you handle it or open that session. Seeing it and walking away still gets you called back.
-- **The longest gap is configurable**: 5 / 10 / 15 / 30 minutes, 15 by default.
+- **Repeats can be turned off**: with **Repeat reminders** on, an unhandled reminder keeps repeating; the wait starts at **Repeat interval** (2 minutes by default), doubles after every repeat, and stops growing at **Longest repeat gap** (15 minutes by default). With it off, no repeat chain is started.
+- **Repeat interval and cap are configurable**: the interval choices are 1 / 2 / 5 / 10 / 15 / 30 minutes and the cap choices are 5 / 10 / 15 / 30 minutes. Changing one automatically keeps the other consistent.
 - **Quiet hours**: a fixed window each day, and a one-off pause of 30 minutes / 1 hour / 4 hours / until tomorrow morning. Nothing rings during quiet time; the reminder is not dropped and resumes when the quiet time ends.
-- **Closing and reopening does not silence it**: on startup, reminders that are still waiting (unanswered requests, "finished" turns still unread in the sidebar) are adopted and chased on the same rhythm.
+- **With repeats on, closing and reopening does not silence it**: on startup, reminders that are still waiting (unanswered requests, "finished" turns still unread in the sidebar) are adopted and chased on the same rhythm.
 - **Three independent sounds**, one per state (finished / approval / question): the built-in chime, or your own audio file.
 - **Volume follows the system**: there is no separate plugin volume; reminder sounds play at the system's current volume.
 - **Pick a clip from your own file**: drag the start and length (0.3–5 seconds), so a long file only rings that segment; the choice is stored with the file on this machine.
@@ -85,12 +85,16 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 | Playback clip | Two sliders | start 0 s, 5 s long | Shown for a custom file only; length 0.3–5 seconds, and the start limit tightens with the chosen length |
 | System notification | Dropdown | 10 s | Notification duration: 5 / 10 / 30 / 60 seconds; closes when the time is up |
 | Test (system notification) | Button | — | Shows one test notification, without sound |
-| Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; the widening gaps hold at this value |
+| Repeat reminders | Switch | On | Whether unhandled reminders enter a repeat chain; off leaves only the first reminder |
+| Repeat interval | Dropdown | 2 min | 1 / 2 / 5 / 10 / 15 / 30 minutes; waits this long before the first repeat, then doubles each time |
+| Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; doubling stops here. With Repeat reminders off, this and Repeat interval are disabled |
 | Quiet hours | Daily switch | Off | Turning it on shows the start/end dropdowns |
 | Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (00:00–23:30); a start after the end crosses midnight |
 | Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
 
 The two switches in **Enable reminders** are independent: sound alone never shows a notification; system notifications alone stay silent; both off stops reminders until one is turned back on. Both **Test** buttons are manual actions and work regardless of these switches.
+
+**Longest repeat gap** means the longest wait between two repeat reminders, not a limit on the number of repeats. The wait starts at **Repeat interval** and doubles until it reaches the cap: by default 2 → 4 → 8 → 15 minutes, then 15 minutes thereafter. With **Repeat reminders** off, the two interval dropdowns are disabled and no repeat chain starts.
 
 The quiet-hours row shows its status only while daily quiet hours or a pause is active, for example "Daily 22:00–08:00 (next day) · Paused until 23:40".
 
@@ -110,31 +114,31 @@ Each reminder's time and outcome are written to the browser console with the `[d
 
 | Status change | Behavior |
 | --- | --- |
-| A new `pendingInteraction` request appears | Remind once, then repeat continuously |
-| `running` goes from true to false | Remind once (turn finished); repeat while the sidebar shows it unread |
-| `completionUnread` goes from false to true | Remind once, then repeat until you open that session |
+| A new `pendingInteraction` request appears | Remind once; with repeats on, enter the repeat chain |
+| `running` goes from true to false | Remind once (turn finished); repeat while the sidebar shows it unread and repeats are on |
+| `completionUnread` goes from false to true | Remind once; with repeats on, repeat until you open that session |
 | The request is answered / replaced, the unread flag clears (session opened), or both sound and notifications are off | No reminder, and the repeats for that session stop |
-| The window comes back to the front | The session you are viewing stays quiet; other sessions still ring; the repeat rhythm resets to the shortest gap |
-| Inside a quiet window | No chime, no notification; the repeat chain keeps running and resumes at the shortest gap when the window ends |
+| The window comes back to the front | The session you are viewing stays quiet; other sessions still ring; the repeat rhythm resets to Repeat interval |
+| Inside a quiet window | No chime, no notification; the repeat chain keeps running and resumes at Repeat interval when the window ends |
 
 ```mermaid
 flowchart TD
     Start["Turn ends or a request appears"] --> First["First reminder (window in the background, or another session, outside quiet time)"]
     First --> Check{"Handled?"}
     Check -- Handled / session opened --> Stop["Stop"]
-    Check -- Not handled --> Gap["2 → 4 → 8 → limit (15 min by default),<br/>then repeat at that rhythm"]
+    Check -- Not handled --> Gap["Repeat interval → double each time → Longest repeat gap<br/>then keep repeating at the cap"]
     Gap --> Check
     Check -- Quiet time --> Hold["Silent, reminder kept"]
     Hold --> Gap
 ```
 
-**When a repeat chain stops** (whichever comes first): you handle the request, you open that session (the unread flag clears), it is replaced by a new request in the same session, both sound and notifications are off, or the page closes / the plugin unloads. **Coming back to the window does not stop it** — it only resets the gap to 2 minutes, so looking at it once, walking away without handling it, means another chime 2 minutes later.
+**When a repeat chain stops** (whichever comes first): you handle the request, you open that session (the unread flag clears), it is replaced by a new request in the same session, Repeat reminders is turned off, both sound and notifications are off, or the page closes / the plugin unloads. **Coming back to the window does not stop it** — it only resets the gap to Repeat interval, so looking at it once, walking away without handling it, means another reminder after that interval.
 
-**The gaps do not widen while the window is in front**: the viewed session is not interrupted and a wake that cannot ring no longer consumes a repeat step (first reminders for other sessions still ring). Otherwise watching a pending approval for fifteen minutes and then walking away could leave the next reminder fifteen minutes out, which reads as "no reminder at all". While the window is in front the chain keeps polling at the shortest gap, and losing focus or hiding the window restarts it at that shortest gap too.
+**The gaps do not widen while the window is in front**: the viewed session is not interrupted and a wake that cannot ring no longer consumes a repeat step (first reminders for other sessions still ring). Otherwise watching a pending approval for a long time and then walking away could leave the next reminder at the cap, which reads as "no reminder at all". While the window is in front the chain keeps polling at Repeat interval, and losing focus or hiding the window restarts it at that interval too.
 
-**Quiet hours**: the fixed daily window (a start after the end crosses midnight — 22:00–08:00 covers the whole night) and the one-off pause (30 minutes / 1 hour / 4 hours / until tomorrow 08:00) both mute the chime and notification but **do not drop the reminder** — the repeat chains keep running; the moment the quiet time ends, the rhythm resets to 2 minutes, so you never wait out a full 15 minutes after quiet hours. If the page is reopened while still inside quiet time, the end-of-window wake-up is re-armed too.
+**Quiet hours**: the fixed daily window (a start after the end crosses midnight — 22:00–08:00 covers the whole night) and the one-off pause (30 minutes / 1 hour / 4 hours / until tomorrow 08:00) both mute the chime and notification but **do not drop the reminder** — the repeat chains keep running; the moment the quiet time ends, the rhythm resets to Repeat interval, so you never wait out the cap after quiet hours. If the page is reopened while still inside quiet time, the end-of-window wake-up is re-armed too.
 
-**Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
+**Taking over on reopen (with repeats on only)**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good. With Repeat reminders off, reopening does not adopt or announce them.
 
 **System notification**: the card carries the plugin icon, the session name and the status text; the title says what happened (turn finished, waiting for approval, and so on), the body shows "workspace · session" and falls back to the session name alone when the combined text is wider than about 28 Chinese characters (or when the Session has no Workspace). There are no internal tool names, and repeats add the waiting time at the end. **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; the **Test** button only restores the window.
 
@@ -150,6 +154,8 @@ Everything stays in **this browser origin on this machine** — nothing is uploa
 | System notification switch | `localStorage` | `dsh-harness-orb.notify-enabled` |
 | Louder repeats | `localStorage` | `dsh-harness-orb.repeat-volume` |
 | Notification duration (seconds) | `localStorage` | `dsh-harness-orb.notify-seconds` |
+| Repeat reminders | `localStorage` | `dsh-harness-orb.repeat-enabled` |
+| Repeat interval (minutes) | `localStorage` | `dsh-harness-orb.repeat-gap` |
 | Longest repeat gap | `localStorage` | `dsh-harness-orb.max-gap` |
 | Daily quiet hours (switch / start / end) | `localStorage` | `dsh-harness-orb.quiet-daily` / `.quiet-from` / `.quiet-to` |
 | End of the one-off pause | `localStorage` | `dsh-harness-orb.snooze-until` |
@@ -172,12 +178,12 @@ It depends on these DSH contracts; if DSH changes them, the plugin may need to f
 - Browser capabilities: `Notification`, `AudioContext`, `IndexedDB`
 - Host: `webServer` (only for this plugin's own `POST /dsh-harness-orb/focus` endpoint) and DSH Desktop's single-instance activation (relaunching restores and focuses the primary window)
 
-Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / English UI). The plugin is not published to npm; it has been installed and confirmed that the plugin row activates and the configuration area renders on the plugin detail page. The repeat-chain timing was verified step by step with a fake-clock script (silent in front, repeats at 2/4/8/limit minutes after walking away, stopping on handling or opening the session, rhythm reset on returning to the front, takeover on reopen, muting during quiet time and resuming when it ends, the gap limit taking effect), but it has not been timed manually for long stretches on a real machine.
+Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / English UI). The plugin is not published to npm; it has been installed and confirmed that the plugin row activates and the configuration area renders on the plugin detail page. The repeat-chain timing was verified step by step with a fake-clock script (silent in front, repeats doubling from the configured interval up to the cap after walking away, stopping on handling or opening the session, rhythm reset on returning to the front, takeover on reopen, muting during quiet time and resuming when it ends, the gap limit taking effect), but it has not been timed manually for long stretches on a real machine.
 
 ## Known limitations
 
 - **Nothing rings while the app is closed**: no process is running. Reopening takes over the reminders that are still waiting and restarts the timing from that point.
-- **A hidden window can delay repeats**: the repeat chain depends on page timers, and a long-hidden window gets throttled, so the 2-minute repeat may arrive a minute or two late; the quiet-hours wake-up can also be about a minute late.
+- **A hidden window can delay repeats**: the repeat chain depends on page timers, and a long-hidden window gets throttled, so the first repeat may arrive a minute or two late; the quiet-hours wake-up can also be about a minute late.
 - **Quiet hours do not interrupt a running turn**: they only mute reminders; they do not pause the session or its tool calls.
 - **The session you are currently viewing** rings once when it finishes and does not enter the repeat chain — DSH only marks stops outside the main view as unread, so there is no "unhandled" state to track, and no dot is left in the sidebar.
 - **System notifications need permission**: without it no notification is shown; the chime still works if enabled, and the **Enable reminders** row notes the missing permission. The permission prompt is asked at most twice, never on every click. If notifications for this app are turned off or focus mode is on, the card is hidden and the duration setting has no visible effect.
@@ -198,6 +204,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - Decluttered the plugin page: removed the detail note, reordered settings to Enable reminders → Reminder sound → System notification → Longest repeat gap → Quiet hours, and shortened the plugin description, row descriptions and status copy.
 - Split Enable reminders into two independent switches: sound and system notifications can be turned off separately; sound alone shows no notification, notifications alone stay silent, and turning both off pauses repeats. The old single switch seeds both new switches.
 - Streamlined the sound and notification settings: both buttons are now named **Test**; Last reminder moved out of settings into a browser-console log; the separate plugin volume slider is gone (volume follows the system), while Louder on repeats stays.
+- Made the repeat hierarchy explicit: **Repeat reminders** must be on before either interval dropdown can be changed, and off means no repeat chain. The wait starts at **Repeat interval** and doubles up to **Longest repeat gap**; a 30-minute cap is now actually reached instead of stopping at 15.
 
 ## Uninstall
 
@@ -235,7 +242,7 @@ dsh-harness-orb/
 - There is no separate plugin master volume: the old `dsh-harness-orb.volume` is no longer read, and sounds play at the system's current volume. `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
 - The system-notification icon is a package asset: `assets/notify-69048277ac23.png` is published through the `./assets/*` export in `package.json`, and the client passes the URL from `require.asset('plugins/dsh-harness-orb/assets/...')` as the notification `icon`. The duration lives in `dsh-harness-orb.notify-seconds`, with the choices in `NOTIFY_DWELL_CHOICES` (10 seconds by default); `showNotification()` sets `requireInteraction: true` and `holdNotification()` closes the toast when its timer expires, while `closeActiveNotifications()` dismisses leftovers when the system notification switch is turned off or the plugin unloads. The notification tag comes from `notificationTag()`: Windows caps notification IDs at 64 UTF-16 units, and DSH 0.3 session ids are 44 characters, so each session contributes a 16-hex fingerprint and the longest tag is 42 characters.
 - On a notification click, `requestDesktopFocus()` in `client.js` POSTs `/dsh-harness-orb/focus` only in DSH Desktop (where `window.dshDesktop` exists), then still calls `window.focus()` and opens the session. `index.js` checks the owner peer and the `x-dsh-harness-orb: focus` header, then `desktop-focus.js` spawns the current Electron executable again with `ELECTRON_RUN_AS_NODE` removed (the new instance exits at once); DSH's `second-instance` handler performs restore → show → focus. Browsers do not call this endpoint.
-- The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
+- The repeat gaps are no longer a fixed `REPEAT_GAPS`: `settings.repeatGap` (2 minutes by default, choices in `REPEAT_GAP_CHOICES`) is the first repeat wait, and `chaseGap(step)` doubles it, capped by `settings.maxGap`. With a 15-minute cap the default is 2, 4, 8, 15, 15…; with a 30-minute cap it reaches 16 then 30. When `settings.repeatEnabled` is false, `track()` builds no repeat chain, turning the switch off clears existing chains, and reopen adoption is off too. `MAX_GAP_CHOICES` defines the cap dropdown.
 - Quiet-hours detection and the end-of-quiet wake-up live in `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`: `quietAt` checks both the daily window and the one-off pause, and the wake-up resets the chains to the shortest gap.
 - Installing/upgrading is done by DSH's plugin installer (`pnpm` cloning over git); no build artifacts are committed.
 
