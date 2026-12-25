@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Attention reminders",
-    "description": "Chime and a system notification when a turn finishes or DSH is waiting for you, only while the window is in the background. The system notification carries the plugin icon and a configurable duration (5 / 10 / 30 / 60 seconds); clicking it opens its session and, in DSH Desktop, restores a minimized window. The plugin page has a Test notification button. Unhandled reminders keep repeating with gaps widening to a limit (15 minutes by default) until you handle them or open that session; daily quiet hours and a one-off pause are available. The volume is adjustable and a custom sound can use a chosen clip. Settings are on the plugin page.",
+    "description": "Chimes and posts a system notification when a turn finishes or DSH needs your approval or answer, except for the session you are viewing. Click the notification to return to that session.",
     "detail": "docs/DETAIL.md"
   }
 }

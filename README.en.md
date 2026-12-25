@@ -70,28 +70,28 @@ After installing, if the system notification does not appear the first time a re
 
 The settings live on **the plugin's own detail page** (Settings → Plugins → open this plugin), below the description, in five rows:
 
-![Reminder settings on the plugin detail page: the on/off switch, the longest repeat gap, quiet hours (daily switch plus start/end times and a one-off pause), the reminder sound (slot / Choose file / Preview / Use default) and "Louder on repeat reminders"](docs/images/plugin-config.png)
+![Reminder settings on the plugin detail page (older screenshot)](docs/images/plugin-config.png)
 
 > Screenshot of the plugin detail page (dark theme; the shot is older, so the later Volume, Playback clip and System notification rows are not shown). Changes apply immediately, with no Save button — the preferences stay in this browser.
 
 | Where | Control | Default | Notes |
 | --- | --- | --- | --- |
-| Turn and waiting reminders | Switch | On | Master switch; turning it on plays one preview and asks for notification permission when needed |
-| Notification duration | Dropdown | 10 s | 5 / 10 / 30 / 60 seconds; the system notification closes when the time is up |
-| Test notification | Button | — | Shows one test notification right away (no sound) to confirm permission and display |
-| Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; the widening gaps hold at this value |
-| Quiet hours | Switch | Off | Daily quiet hours; turning it on adds the start/end dropdowns |
-| Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (48 options from 00:00 to 23:30); a start after the end crosses midnight |
-| Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
+| Enable reminders | Switch | On | Master switch; turning it on plays one preview and asks for notification permission when needed |
 | Reminder sound | Dropdown | Finished | Switches the slot (Finished / Approval / Question); each slot stores its own source |
-| Volume | Slider | 100% | 0–100%, applies to every slot; drag fully left to mute |
-| Playback clip | Two sliders | start 0 s, 5 s long | Shown for a custom file only; length 0.3–5 seconds, and the start limit tightens with the chosen length |
-| Choose file… | Button | — | Replaces the current slot's source with an audio file and previews it at once |
-| Preview | Button | — | Plays the current slot once, at the current volume setting |
+| Choose file… | Button | — | Replaces the current slot's source and previews it at once |
+| Preview | Button | — | Plays the current slot once, at the current volume |
 | Use default | Button | — | Appears only when the current slot has a custom file; returns it to the built-in chime |
-| Louder on repeat reminders | Switch | On | The second reminder plays at about 1.5x and later ones at 2x; turn it off to keep every reminder at the same level |
+| Volume | Slider | 100% | 0–100%, applies to every slot; 0 mutes |
+| Louder on repeats | Switch | On | The second reminder plays at about 1.5x and later ones at 2x; off keeps every reminder at the same level |
+| Playback clip | Two sliders | start 0 s, 5 s long | Shown for a custom file only; length 0.3–5 seconds, and the start limit tightens with the chosen length |
+| System notification | Dropdown | 10 s | Notification duration: 5 / 10 / 30 / 60 seconds; closes when the time is up |
+| Test notification | Button | — | Shows one test notification, without sound |
+| Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; the widening gaps hold at this value |
+| Quiet hours | Daily switch | Off | Turning it on shows the start/end dropdowns |
+| Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (00:00–23:30); a start after the end crosses midnight |
+| Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
 
-The quiet-hours row shows a live status summary, such as "Daily quiet hours: off · Pause: off" or "Daily 22:00–08:00 (next day) · Paused until 23:40" — so you can tell at a glance when it will go quiet even outside the quiet window.
+The quiet-hours row shows its status only while daily quiet hours or a pause is active, for example "Daily 22:00–08:00 (next day) · Paused until 23:40".
 
 How a custom sound is handled:
 
@@ -101,7 +101,7 @@ How a custom sound is handled:
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
-The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / chimed but no notification / viewing this session, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
+The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / chimed, notification did not show / viewing, no sound / quiet hours / volume 0, notification only / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
 
 ## Behavior
 
@@ -190,6 +190,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - Fixed real reminders chiming without a system notification: DSH 0.3 session ids are 44 characters, which made the old tag 65 characters (longer for approval / question) and exceeded the Windows 64-character notification ID limit. The tag is now a per-session fingerprint, and the last-reminder line reports "chimed, notification did not show".
 - Clicking a system notification now restores and raises a minimized or background DSH Desktop window and opens the corresponding session; clicking Test notification restores the window too.
 - Trimmed system-notification copy: the body shows "workspace · session" and falls back to the session name alone when the text is too long; internal tool names (such as `plugin_manager`) and descriptions that repeat the title are gone, and the test notification copy is shorter too.
+- Decluttered the plugin page: removed the detail note, reordered settings to Enable reminders → Reminder sound → System notification → Longest repeat gap → Quiet hours, and shortened the plugin description, row descriptions and status copy.
 
 ## Uninstall
 
@@ -212,8 +213,8 @@ dsh-harness-orb/
 │   ├── zh.json        # Chinese title and description shown on the plugin page
 │   └── en.json        # English
 ├── docs/
-│   ├── DETAIL.zh.md   # Short note between the plugin description and settings (deliberately one or two lines)
-│   ├── DETAIL.md      # English
+│   ├── DETAIL.zh.md   # Empty detail placeholder (its blank frame is hidden by the plugin style)
+│   ├── DETAIL.md      # Empty English placeholder
 │   └── images/        # Screenshots used by the README
 ├── README.md          # Chinese
 ├── README.en.md       # This file
