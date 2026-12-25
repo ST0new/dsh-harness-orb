@@ -135,7 +135,7 @@ flowchart TD
 
 **Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
 
-**System notification**: the card carries the plugin icon, the session name and the status text; the title says what happened (turn finished, waiting for approval, and so on), the body shows only the session name with no internal tool names, and repeats add the waiting time at the end. **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; clicking the test notification only restores the window.
+**System notification**: the card carries the plugin icon, the session name and the status text; the title says what happened (turn finished, waiting for approval, and so on), the body shows "workspace · session" and falls back to the session name alone when the combined text is wider than about 28 Chinese characters (or when the Session has no Workspace). There are no internal tool names, and repeats add the waiting time at the end. **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; clicking the test notification only restores the window.
 
 **Front-window check**: `document.hidden || !document.hasFocus()`.
 
@@ -162,7 +162,7 @@ The plugin does not read file contents, does not use the network, and does not w
 
 It depends on these DSH contracts; if DSH changes them, the plugin may need to follow:
 
-- Services: `uiSession.sessionStatus` (a dedicated service since DSH 0.3; older releases hang it off `uiSession` — the plugin accepts both and waits for it), `sessions` (session list rows), `uiWorkspace` (`openSession`)
+- Services: `uiSession.sessionStatus` (a dedicated service since DSH 0.3; older releases hang it off `uiSession` — the plugin accepts both and waits for it), `sessions` (session list rows), `workspaces` (`list.getSnapshot()` supplies workspace titles for the notification body), `uiWorkspace` (`openSession`)
 - Slot: `plugins.bundle.config` (the configuration seat on the plugin detail page, keyed by package name)
 - Browser capabilities: `Notification`, `AudioContext`, `IndexedDB`
 - Host: `webServer` (only for this plugin's own `POST /dsh-harness-orb/focus` endpoint) and DSH Desktop's single-instance activation (relaunching restores and focuses the primary window)
@@ -189,7 +189,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - System notifications carry the plugin icon; added a notification duration setting (5 / 10 / 30 / 60 seconds, 10 by default) and a **Test notification** button.
 - Fixed real reminders chiming without a system notification: DSH 0.3 session ids are 44 characters, which made the old tag 65 characters (longer for approval / question) and exceeded the Windows 64-character notification ID limit. The tag is now a per-session fingerprint, and the last-reminder line reports "chimed, notification did not show".
 - Clicking a system notification now restores and raises a minimized or background DSH Desktop window and opens the corresponding session; clicking Test notification restores the window too.
-- Trimmed system-notification copy: the body now shows only the session name, without internal tool names (such as `plugin_manager`) or descriptions that repeat the title; the test notification copy is shorter too.
+- Trimmed system-notification copy: the body shows "workspace · session" and falls back to the session name alone when the text is too long; internal tool names (such as `plugin_manager`) and descriptions that repeat the title are gone, and the test notification copy is shorter too.
 
 ## Uninstall
 

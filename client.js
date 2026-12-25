@@ -49,6 +49,12 @@ window.__ModuleLoader__.load({
     const NOTIFY_DWELL_CHOICES = [5, 10, 30, 60]
     /** Content-revisioned package asset, resolved by the page's module carrier. */
     const NOTIFY_ICON_REFERENCE = 'plugins/dsh-harness-orb/assets/notify-69048277ac23.png'
+    /** How wide "workspace · session" may get before the workspace is dropped. */
+    const NOTIFICATION_SUBJECT_MAX_WIDTH = 56
+    /** Code points a toast font lays out as two half-width cells. */
+    const WIDE_CHARACTER = /[\u1100-\u115F\u2329\u232A\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u
+    /** DSH's automatic first-use Workspace title; the UI shows it localized. */
+    const DEFAULT_WORKSPACE_TITLE = 'default-workspace'
     /** Gain per announcement stage: first, first repeat, last reminder. */
     const VOLUME_STEPS = [1, 1.5, 2]
     /** Tag prefix; kind and session keep two different reminders from replacing each other. */
@@ -165,6 +171,7 @@ window.__ModuleLoader__.load({
         notifyTestBody: '这是一条测试通知。',
         notifySent: '已发送测试通知。',
         notifyBlocked: '通知没有弹出来：请检查系统或浏览器的通知权限。',
+        defaultWorkspace: '默认工作区',
         soundTitle: '提醒提示音',
         soundSlotLabel: '提示音档位',
         soundStateDone: '完成',
@@ -232,13 +239,9 @@ window.__ModuleLoader__.load({
         quietResume: '恢复提醒',
         quietEqual: '开始和结束相同，等于没有免打扰',
         doneTitle: '回合完成',
-        doneBody: (session) => '「' + session + '」',
         approvalTitle: '等待你的批准',
-        approvalBody: (session) => '「' + session + '」',
         questionTitle: '等待你的回答',
-        questionBody: (session) => '「' + session + '」',
         attentionTitle: '需要你处理',
-        attentionBody: (session) => '「' + session + '」',
       },
       en: {
         rowTitle: 'Turn and waiting reminders',
@@ -254,6 +257,7 @@ window.__ModuleLoader__.load({
         notifyTestBody: 'This is a test notification.',
         notifySent: 'Test notification sent.',
         notifyBlocked: 'The notification did not appear — check the system or browser notification permission.',
+        defaultWorkspace: 'Default workspace',
         soundTitle: 'Reminder sound',
         soundSlotLabel: 'Reminder sound slot',
         soundStateDone: 'Finished',
@@ -321,13 +325,9 @@ window.__ModuleLoader__.load({
         quietResume: 'Resume',
         quietEqual: 'Start equals end, so nothing is quiet',
         doneTitle: 'Turn finished',
-        doneBody: (session) => '"' + session + '"',
         approvalTitle: 'Waiting for your approval',
-        approvalBody: (session) => '"' + session + '"',
         questionTitle: 'Waiting for your answer',
-        questionBody: (session) => '"' + session + '"',
         attentionTitle: 'Needs your attention',
-        attentionBody: (session) => '"' + session + '"',
       },
     }
 
@@ -987,6 +987,45 @@ window.__ModuleLoader__.load({
       return title === '' ? '#' + shortId(sessionId) : title
     }
 
+    /** Width of a string in half-width cells, the unit the notification budget uses. */
+    function textWidth(text) {
+      let width = 0
+      for (const char of text) width += WIDE_CHARACTER.test(char) ? 2 : 1
+      return width
+    }
+
+    /** The Workspace title that owns a Session, when the Client has the list. */
+    function workspaceTitleFor(sessionId) {
+      try {
+        const workspaces = hostContext && hostContext.get('workspaces')
+        const list = workspaces && workspaces.list
+        const snapshot = list && typeof list.getSnapshot === 'function' ? list.getSnapshot() : undefined
+        const items = snapshot && Array.isArray(snapshot.items) ? snapshot.items : []
+        for (const workspace of items) {
+          if (!workspace || !Array.isArray(workspace.sessionIds) || workspace.sessionIds.indexOf(sessionId) < 0) continue
+          const title = typeof workspace.title === 'string' ? workspace.title.trim() : ''
+          if (title === '') continue
+          return title === DEFAULT_WORKSPACE_TITLE ? copy.defaultWorkspace : title
+        }
+      } catch (_error) {
+        /* The Workspace list is optional; fall back to the session name alone. */
+      }
+      return ''
+    }
+
+    /**
+     * What a notification body names: `workspace · session` when it fits the
+     * width budget, otherwise just the session name. The session title itself
+     * is never truncated.
+     */
+    function notificationSubject(sessionId) {
+      const session = sessionLabel(sessionId)
+      const workspace = workspaceTitleFor(sessionId)
+      if (workspace === '') return session
+      const combined = workspace + ' · ' + session
+      return textWidth(combined) <= NOTIFICATION_SUBJECT_MAX_WIDTH ? combined : session
+    }
+
     /** A subagent row, or a row the sidebar does not list, cannot be returned to. */
     function notifiable(sessionId) {
       const list = sessionList()
@@ -998,7 +1037,7 @@ window.__ModuleLoader__.load({
     }
 
     /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
-    function deliver(kind, sessionId, interaction, note, volume) {
+    function deliver(kind, sessionId, note, volume) {
       if (!shouldRing(sessionId)) {
         noteReminder(kind, 'viewing')
         return
@@ -1014,20 +1053,18 @@ window.__ModuleLoader__.load({
         // The system notification is the reminder that still works without audio.
         console.error('[dsh-harness-orb] chime failed', error)
       }
-      const label = sessionLabel(sessionId)
+      const subject = notificationSubject(sessionId)
       const reveal = () => revealSession(sessionId)
       const tag = notificationTag(kind, sessionId)
       const suffix = typeof note === 'string' ? note : ''
-      let shown = false
-      if (kind === 'approval') {
-        shown = showNotification(copy.approvalTitle, copy.approvalBody(label) + suffix, reveal, tag, chimePlayed)
-      } else if (kind === 'question') {
-        shown = showNotification(copy.questionTitle, copy.questionBody(label) + suffix, reveal, tag, chimePlayed)
-      } else if (kind === 'attention') {
-        shown = showNotification(copy.attentionTitle, copy.attentionBody(label) + suffix, reveal, tag, chimePlayed)
-      } else {
-        shown = showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag, chimePlayed)
-      }
+      const title = kind === 'approval'
+        ? copy.approvalTitle
+        : kind === 'question'
+          ? copy.questionTitle
+          : kind === 'attention'
+            ? copy.attentionTitle
+            : copy.doneTitle
+      const shown = showNotification(title, subject + suffix, reveal, tag, chimePlayed)
       if (settings.volume === 0) noteReminder(kind, shown ? 'muted' : 'failed')
       else if (chimePlayed && shown) noteReminder(kind, 'rang')
       else if (chimePlayed) noteReminder(kind, 'rangOnly')
@@ -1127,7 +1164,7 @@ window.__ModuleLoader__.load({
           armChase(sessionId, current)
           return
         }
-        deliver(live.kind, sessionId, live.pending, repeatNote(current), volumeFor(current.step + 1))
+        deliver(live.kind, sessionId, repeatNote(current), volumeFor(current.step + 1))
         current.step += 1
         armChase(sessionId, current)
       }, chaseGap(record.step))
@@ -1180,12 +1217,12 @@ window.__ModuleLoader__.load({
         const pending = status.pendingInteraction
         if (pending && typeof pending.key === 'string') {
           track(sessionId, kindOf(pending), pending)
-          deliver(kindOf(pending), sessionId, pending, copy.stillWaiting)
+          deliver(kindOf(pending), sessionId, copy.stillWaiting)
           return
         }
         if (status.running !== true && status.completionUnread === true) {
           track(sessionId, 'done', undefined)
-          deliver('done', sessionId, undefined, copy.stillWaiting)
+          deliver('done', sessionId, copy.stillWaiting)
         }
       })
     }
@@ -1214,7 +1251,7 @@ window.__ModuleLoader__.load({
           if (!priorPending || priorPending.key !== pending.key) {
             const kind = kindOf(pending)
             track(sessionId, kind, pending)
-            deliver(kind, sessionId, pending)
+            deliver(kind, sessionId)
           }
           return
         }
