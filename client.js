@@ -21,7 +21,7 @@
  * replacement is decoded onto the same unlocked AudioContext and stored in
  * IndexedDB, so the reminder keeps working while minimized.
  *
- * The preferences are two rows on the bundle's own detail page, through the
+ * The preferences are rows on the bundle's own detail page, through the
  * `plugins.bundle.config` seat keyed by this package's name.
  */
 window.__ModuleLoader__.load({
@@ -43,6 +43,12 @@ window.__ModuleLoader__.load({
     const SNOOZE_KEY = 'dsh-harness-orb.snooze-until'
     /** Master reminder volume, in percent. */
     const MASTER_VOLUME_KEY = 'dsh-harness-orb.volume'
+    /** How long a system notification stays on screen, in seconds. */
+    const NOTIFY_DWELL_KEY = 'dsh-harness-orb.notify-seconds'
+    const NOTIFY_DWELL_DEFAULT = 10
+    const NOTIFY_DWELL_CHOICES = [5, 10, 30, 60]
+    /** Content-revisioned package asset, resolved by the page's module carrier. */
+    const NOTIFY_ICON_REFERENCE = 'plugins/dsh-harness-orb/assets/notify-69048277ac23.png'
     /** Gain per announcement stage: first, first repeat, last reminder. */
     const VOLUME_STEPS = [1, 1.5, 2]
     /** Tag prefix; kind and session keep two different reminders from replacing each other. */
@@ -150,6 +156,15 @@ window.__ModuleLoader__.load({
         rowDescription: '回合跑完、或 DSH 在等你批准 / 回答时，只要窗口不在前台就响铃并弹出系统通知。',
         rowRepeatNote: '没人处理的提醒会一直重复，间隔逐步加长到上限（默认 15 分钟），直到你处理它或打开那条会话。窗口在前台时不响；回到前台会重置节奏，但不会停。',
         soundOnly: '系统通知不可用，目前只响铃。',
+        notifyTitle: '系统通知',
+        notifyDesc: '系统通知显示在屏幕右下角，停留时间可调，到时自动收起；「测试通知」只弹卡片、不放提示音。样式与位置由系统决定。',
+        notifyDwellLabel: '通知停留时间',
+        notifySeconds: (seconds) => seconds + ' 秒',
+        notifyTest: '测试通知',
+        notifyTestTitle: '测试通知',
+        notifyTestBody: '这是一条测试通知，用来确认系统通知能正常弹出。',
+        notifySent: '已发送测试通知。',
+        notifyBlocked: '通知没有弹出来：请检查系统或浏览器的通知权限。',
         soundTitle: '提醒提示音',
         soundSlotLabel: '提示音档位',
         soundStateDone: '完成',
@@ -231,6 +246,15 @@ window.__ModuleLoader__.load({
         rowDescription: 'When a turn finishes, or DSH is waiting for your approval or answer, chime and post a system notification whenever the window is in the background.',
         rowRepeatNote: 'An unhandled reminder keeps repeating, with gaps widening to the limit (15 minutes by default), until you handle it or open that session. Nothing rings while the window is in front; coming back restarts the gaps but does not stop them.',
         soundOnly: 'No system notification available; chime only.',
+        notifyTitle: 'System notification',
+        notifyDesc: 'System notifications appear at the bottom right of the screen, stay for the chosen time, then close. "Test notification" shows the card only, without sound. Style and position are decided by the system.',
+        notifyDwellLabel: 'Notification duration',
+        notifySeconds: (seconds) => seconds + ' s',
+        notifyTest: 'Test notification',
+        notifyTestTitle: 'Test notification',
+        notifyTestBody: 'This is a test notification, to confirm system notifications can appear.',
+        notifySent: 'Test notification sent.',
+        notifyBlocked: 'The notification did not appear — check the system or browser notification permission.',
         soundTitle: 'Reminder sound',
         soundSlotLabel: 'Reminder sound slot',
         soundStateDone: 'Finished',
@@ -311,6 +335,7 @@ window.__ModuleLoader__.load({
 
     const settings = {
       enabled: readFlag(STORAGE_KEY, true),
+      notifySeconds: readChoice(NOTIFY_DWELL_KEY, NOTIFY_DWELL_CHOICES, NOTIFY_DWELL_DEFAULT),
       escalateVolume: readFlag(VOLUME_KEY, true),
       volume: readNumber(MASTER_VOLUME_KEY, 100, 0, 100),
       maxGap: readNumber(GAP_KEY, MAX_GAP_DEFAULT, 5, 30),
@@ -330,6 +355,8 @@ window.__ModuleLoader__.load({
     const uiWatchers = new Set()
     /** sessionId -> { kind, key, since, step, timer }, one chased reminder per Session. */
     const chases = new Map()
+    /** tag -> { notification, timer }: system notifications this page is holding on screen. */
+    const activeNotifications = new Map()
     let copy = COPY.en
     let hostContext
     let statusSource
@@ -374,6 +401,14 @@ window.__ModuleLoader__.load({
       const value = Number(raw)
       if (!Number.isFinite(value)) return fallback
       return Math.min(max, Math.max(min, Math.round(value)))
+    }
+
+    /** A stored value that must be one of the choices the UI offers. */
+    function readChoice(key, choices, fallback) {
+      const raw = readValue(key)
+      if (raw === null) return fallback
+      const value = Number(raw)
+      return choices.includes(value) ? value : fallback
     }
 
     /** A clock position, as minutes after midnight. */
@@ -743,6 +778,20 @@ window.__ModuleLoader__.load({
       return window.Notification.permission
     }
 
+    /** Ask from a user gesture; resolves with the permission state that applies afterwards. */
+    function askNotificationPermission() {
+      if (notificationPermission() !== 'default') return Promise.resolve(notificationPermission())
+      try {
+        const pending = window.Notification.requestPermission()
+        if (pending && typeof pending.then === 'function') {
+          return pending.then(() => notificationPermission(), () => notificationPermission())
+        }
+      } catch (_error) {
+        /* Fall through with whatever the current permission state is. */
+      }
+      return Promise.resolve(notificationPermission())
+    }
+
     /**
      * Ask on a gesture only while the reminder is on, and give up after a couple
      * of dismissals instead of re-opening the prompt on every later click.
@@ -760,6 +809,67 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * The notification icon is a package asset: `require.asset` resolves the
+     * bundled reference, and the relative form still works on a carrier without it.
+     */
+    function notificationIconUrl() {
+      let reference = NOTIFY_ICON_REFERENCE
+      try {
+        if (typeof require === 'function' && typeof require.asset === 'function') {
+          reference = require.asset(NOTIFY_ICON_REFERENCE)
+        }
+      } catch (_error) {
+        /* Keep the document-relative reference. */
+      }
+      try {
+        return new URL(reference, document.baseURI).href
+      } catch (_error) {
+        return ''
+      }
+    }
+
+    /** Drop our bookkeeping for one notification and cancel its dismissal timer. */
+    function forgetNotification(tag, notification) {
+      const active = activeNotifications.get(tag)
+      if (!active || active.notification !== notification) return
+      activeNotifications.delete(tag)
+      if (active.timer) clearTimeout(active.timer)
+    }
+
+    /**
+     * Keep one toast up for the configured dwell. `requireInteraction` stops the
+     * OS dismissing it before that; the timer is what actually closes it.
+     */
+    function holdNotification(tag, notification) {
+      const previous = activeNotifications.get(tag)
+      if (previous && previous.timer) clearTimeout(previous.timer)
+      activeNotifications.delete(tag)
+      const timer = setTimeout(() => {
+        forgetNotification(tag, notification)
+        try {
+          notification.close()
+        } catch (_error) {
+          /* The toast may already be gone. */
+        }
+      }, Math.max(1, settings.notifySeconds) * 1000)
+      activeNotifications.set(tag, { notification, timer })
+      notification.onclose = () => forgetNotification(tag, notification)
+    }
+
+    /** Dismiss every toast this page still holds; used when reminders switch off or unload. */
+    function closeActiveNotifications() {
+      for (const active of activeNotifications.values()) {
+        if (active.timer) clearTimeout(active.timer)
+        try {
+          active.notification.close()
+        } catch (_error) {
+          /* The toast may already be gone. */
+        }
+      }
+      activeNotifications.clear()
+    }
+
     function showNotification(title, body, onClick, tag, chimePlayed) {
       if (notificationPermission() !== 'granted') return false
       try {
@@ -768,17 +878,24 @@ window.__ModuleLoader__.load({
         // notification's own sound instead of a silent toast. Muting on purpose
         // (volume 0) keeps the toast silent.
         const silent = settings.volume === 0 ? true : chimePlayed === true
-        const notification = new window.Notification(title, {
+        const options = {
           body,
           tag,
           silent,
-        })
+          // The OS default is too short to be configurable; our timer closes it.
+          requireInteraction: true,
+        }
+        const icon = notificationIconUrl()
+        if (icon) options.icon = icon
+        const notification = new window.Notification(title, options)
+        holdNotification(tag, notification)
         if (typeof onClick === 'function') {
           notification.onclick = () => {
             try {
               window.focus()
               onClick()
             } finally {
+              forgetNotification(tag, notification)
               try {
                 notification.close()
               } catch (_error) {
@@ -1373,6 +1490,7 @@ window.__ModuleLoader__.load({
         unlockAudio()
         if (!next) {
           forgetAllChases()
+          closeActiveNotifications()
           return
         }
         requestNotificationPermission()
@@ -1402,6 +1520,59 @@ window.__ModuleLoader__.load({
             'aria-label': copy.rowTitle,
             onClick: toggle,
           }, h('span', { className: 'dsh-orb-knob' }))))
+    }
+
+    /** Bundle page row: how long a system notification stays, plus a one-click test. */
+    function NotifyRow() {
+      useLocaleTick()
+      useUiTick()
+      const [status, setStatus] = React.useState(null)
+
+      const changeDwell = (event) => {
+        const next = Number(event.target.value)
+        if (!NOTIFY_DWELL_CHOICES.includes(next)) return
+        settings.notifySeconds = next
+        writeValue(NOTIFY_DWELL_KEY, next)
+        notifyUi()
+      }
+
+      const sendTest = () => {
+        setStatus(null)
+        askNotificationPermission().then((permission) => {
+          if (permission !== 'granted') {
+            setStatus({ text: copy.notifyBlocked, tone: 'error' })
+            return
+          }
+          const shown = showNotification(copy.notifyTestTitle, copy.notifyTestBody, () => {}, NOTIFICATION_TAG + ':test', true)
+          setStatus(shown
+            ? { text: copy.notifySent, tone: 'info' }
+            : { text: copy.notifyBlocked, tone: 'error' })
+        })
+      }
+
+      return h('div', { className: 'dsh-orb-row' },
+        h('div', { key: 'text', className: 'dsh-orb-text' },
+          h('div', { className: 'dsh-orb-title' }, copy.notifyTitle),
+          h('div', { className: 'dsh-orb-desc' }, copy.notifyDesc),
+          status ? h('div', { className: 'dsh-orb-desc', 'data-tone': status.tone }, status.text) : null),
+        h('div', { key: 'actions', className: 'dsh-orb-actions' },
+          h('span', { key: 'dwell', className: 'dsh-orb-select-wrap' },
+            h('select', {
+              className: 'dsh-orb-select',
+              value: String(settings.notifySeconds),
+              'aria-label': copy.notifyDwellLabel,
+              onChange: changeDwell,
+            }, NOTIFY_DWELL_CHOICES.map(seconds => h('option', {
+              key: seconds,
+              value: String(seconds),
+            }, copy.notifySeconds(seconds)))),
+            chevron()),
+          h('button', {
+            key: 'test',
+            type: 'button',
+            className: 'dsh-orb-action',
+            onClick: sendTest,
+          }, copy.notifyTest)))
     }
 
     /** Bundle page row: one sound per state. */
@@ -1808,6 +1979,7 @@ window.__ModuleLoader__.load({
         style: { display: 'flex', flexDirection: 'column', width: '100%' },
       },
       h(ReminderRow, { key: 'reminder' }),
+      h(NotifyRow, { key: 'notify' }),
       h(IntervalRow, { key: 'interval' }),
       h(QuietRow, { key: 'quiet' }),
       h(SoundRow, { key: 'sound' }))
@@ -1900,6 +2072,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => () => {
           clearQuietWatch()
           forgetAllChases()
+          closeActiveNotifications()
           stopPlaying()
           const context = audio
           audio = undefined

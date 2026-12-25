@@ -18,6 +18,7 @@
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
+    "./assets/*": "./assets/*",
     "./package.json": "./package.json"
   },
   "files": [
@@ -26,6 +27,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "assets",
     "README.md",
     "docs"
   ],
