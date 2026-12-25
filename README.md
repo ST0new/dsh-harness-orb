@@ -99,7 +99,7 @@ flowchart LR
 - 新提醒会截断上一段播放，不会叠加；
 - 解码失败会明确提示，并**保留原音源**，不会把提醒弄哑。
 
-提示音那一行还会显示**最近一次提醒的时间和结果**（已响铃并通知 / 正在查看该会话未响 / 免打扰中 / 音量为 0 / 通知未弹出）。排查"没声音"时先看这一行：它说明插件有没有收到待处理事件，以及被哪条规则挡下了。
+提示音那一行还会显示**最近一次提醒的时间和结果**（已响铃并通知 / 已响铃但通知未弹出 / 正在查看该会话未响 / 免打扰中 / 音量为 0 / 通知未弹出）。排查"没声音"时先看这一行：它说明插件有没有收到待处理事件，以及被哪条规则挡下了。
 
 ## 行为细节
 
@@ -183,6 +183,7 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 
 - 支持最新版 DeepSeek Harness（0.3）。0.3 把每会话状态拆成独立的 `uiSession.sessionStatus` 服务，插件改为直接订阅这个服务（旧版挂在 `uiSession` 上的属性仍然兼容），升级后的提醒恢复正常。
 - 系统通知带插件图标；新增通知停留时间设置（5 / 10 / 30 / 60 秒，默认 10 秒）和「测试通知」按钮。
+- 修复真实提醒只响铃、不弹系统通知的问题：DSH 0.3 的 44 字符会话 ID 让旧通知标签达到 65 个字符（审批 / 回答更长），超过 Windows 通知 ID 的 64 字符上限；标签改为会话指纹，「最近一次提醒」也会显示「已响铃，通知未弹出」。
 
 ## 卸载
 
@@ -217,7 +218,7 @@ dsh-harness-orb/
 - 本机开发时建议用**方式二（本地目录）**安装：目录被链接进 profile，改完文件后在插件页关闭再启用，页面就会加载新代码。
 - 提示音是 WebAudio 实时合成的正弦音，没有音频资源文件；三档音型定义在 `playSynth()`，重复提醒的音量档位是 `VOLUME_STEPS = [1, 1.5, 2]`。
 - 主音量存在 `settings.volume`（0–100），播放时统一乘上；自定义音源的播放窗口由 `clipFor()` 夹在文件长度与 5 秒上限内，`playSample()` 用 `source.start(0, start, length)` 播这一段。
-- 系统通知图标是包资源：`assets/notify-69048277ac23.png` 经 `package.json` 的 `./assets/*` 导出，客户端用 `require.asset('plugins/dsh-harness-orb/assets/...')` 取地址后传给通知的 `icon`。停留时间存在 `dsh-harness-orb.notify-seconds`，可选值在 `NOTIFY_DWELL_CHOICES`（默认 10 秒）；`showNotification()` 设 `requireInteraction: true`，由 `holdNotification()` 的定时器到点 `close()`，`closeActiveNotifications()` 在关闭总开关或卸载时收起残留通知。
+- 系统通知图标是包资源：`assets/notify-69048277ac23.png` 经 `package.json` 的 `./assets/*` 导出，客户端用 `require.asset('plugins/dsh-harness-orb/assets/...')` 取地址后传给通知的 `icon`。停留时间存在 `dsh-harness-orb.notify-seconds`，可选值在 `NOTIFY_DWELL_CHOICES`（默认 10 秒）；`showNotification()` 设 `requireInteraction: true`，由 `holdNotification()` 的定时器到点 `close()`，`closeActiveNotifications()` 在关闭总开关或卸载时收起残留通知。通知标签由 `notificationTag()` 生成：Windows 通知 ID 上限 64 个 UTF-16 字符，DSH 0.3 的会话 ID 有 44 个字符，因此每会话只取 16 位指纹，标签最长 42 个字符。
 - 重复提醒的间隔是 `REPEAT_GAPS = [2, 4, 8, 15]`（分钟，相对上一次提醒），实际取 `min(该档, settings.maxGap)`，所以上限 15 分钟时是 2、4、8、15、15…，上限 5 分钟时是 2、4、5、5…；`MAX_GAP_CHOICES` 决定下拉里可选的档位。
 - 免打扰的判定与结束唤醒在 `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`：`quietAt` 同时看每日时段与临时暂停，结束唤醒会把重复链重置到最短间隔。
 - 客户端文案必须把 `locale` 列进 `inject`，并用 `ctx.locale.subscribe(...)` 跟随快照：本地化运行时有可能是本插件之后才就绪的，启动时只读一次 `ctx.get('locale')` 会让界面一直停在英文（DSH 官方客户端的写法就是 `inject = [..., 'locale', ...]`）。`copyFor()` 还以 `<html lang>` 兜底。

@@ -209,6 +209,7 @@ window.__ModuleLoader__.load({
           front: '窗口在前台，未响',
           viewing: '正在查看该会话，未响',
           quiet: '免打扰中，未响',
+          rangOnly: '已响铃，通知未弹出',
           failed: '通知未弹出（检查通知权限）',
         }[outcome] || ''),
         gapTitle: '重复间隔上限',
@@ -299,6 +300,7 @@ window.__ModuleLoader__.load({
           front: 'window in front, no sound',
           viewing: 'viewing this session, no sound',
           quiet: 'quiet hours, no sound',
+          rangOnly: 'chimed, notification did not show',
           failed: 'notification did not show (check permission)',
         }[outcome] || ''),
         gapTitle: 'Longest repeat gap',
@@ -923,6 +925,28 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Windows refuses a toast identifier longer than 64 UTF-16 units. DSH 0.3
+     * session ids are 44 units (the `session-` prefix plus a UUID), so the old
+     * prefix + kind + full id tag was 65+ units and every real reminder failed to
+     * become a toast, while the short test tag still worked. A stable 16-hex
+     * fingerprint keeps the tag (at most 42 units) unique per session and kind.
+     */
+    function notificationTag(kind, sessionId) {
+      const text = typeof sessionId === 'string' ? sessionId : String(sessionId)
+      let first = 0x811c9dc5
+      let second = 0x9e3779b9
+      for (let index = 0; index < text.length; index += 1) {
+        const code = text.charCodeAt(index)
+        first = Math.imul(first ^ code, 0x01000193)
+        second = Math.imul(second ^ code, 0x5bd1e995)
+        second ^= second >>> 15
+      }
+      const fingerprint = (first >>> 0).toString(16).padStart(8, '0')
+        + (second >>> 0).toString(16).padStart(8, '0')
+      return NOTIFICATION_TAG + ':' + kind + ':' + fingerprint
+    }
+
     /** Catalog rows carry the host-side title and the subagent origin. */
     function sessionList() {
       try {
@@ -975,7 +999,7 @@ window.__ModuleLoader__.load({
       }
       const label = sessionLabel(sessionId)
       const reveal = () => revealSession(sessionId)
-      const tag = NOTIFICATION_TAG + ':' + kind + ':' + String(sessionId)
+      const tag = notificationTag(kind, sessionId)
       const suffix = typeof note === 'string' ? note : ''
       let shown = false
       if (kind === 'approval') {
@@ -987,8 +1011,9 @@ window.__ModuleLoader__.load({
       } else {
         shown = showNotification(copy.doneTitle, copy.doneBody(label) + suffix, reveal, tag, chimePlayed)
       }
-      if (settings.volume === 0) noteReminder(kind, 'muted')
-      else if (chimePlayed) noteReminder(kind, 'rang')
+      if (settings.volume === 0) noteReminder(kind, shown ? 'muted' : 'failed')
+      else if (chimePlayed && shown) noteReminder(kind, 'rang')
+      else if (chimePlayed) noteReminder(kind, 'rangOnly')
       else if (shown) noteReminder(kind, 'system')
       else noteReminder(kind, 'failed')
     }
@@ -1543,7 +1568,7 @@ window.__ModuleLoader__.load({
             setStatus({ text: copy.notifyBlocked, tone: 'error' })
             return
           }
-          const shown = showNotification(copy.notifyTestTitle, copy.notifyTestBody, () => {}, NOTIFICATION_TAG + ':test', true)
+          const shown = showNotification(copy.notifyTestTitle, copy.notifyTestBody, () => {}, notificationTag('test', 'test'), true)
           setStatus(shown
             ? { text: copy.notifySent, tone: 'info' }
             : { text: copy.notifyBlocked, tone: 'error' })

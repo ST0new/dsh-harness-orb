@@ -101,7 +101,7 @@ How a custom sound is handled:
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
-The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / viewing this session, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
+The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / chimed but no notification / viewing this session, no sound / quiet hours / volume 0 / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
 
 ## Behavior
 
@@ -185,6 +185,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 
 - Support for the latest DeepSeek Harness (0.3). 0.3 split the per-session status into a dedicated `uiSession.sessionStatus` service; the plugin now subscribes to that service directly (the older `uiSession` property still works as a fallback), and reminders work again after the upgrade.
 - System notifications carry the plugin icon; added a notification duration setting (5 / 10 / 30 / 60 seconds, 10 by default) and a **Test notification** button.
+- Fixed real reminders chiming without a system notification: DSH 0.3 session ids are 44 characters, which made the old tag 65 characters (longer for approval / question) and exceeded the Windows 64-character notification ID limit. The tag is now a per-session fingerprint, and the last-reminder line reports "chimed, notification did not show".
 
 ## Uninstall
 
@@ -219,7 +220,7 @@ dsh-harness-orb/
 - For local development, install with **Option 2 (local folder)**: the folder is linked into the profile, so after editing a file, switch the plugin off and on again and the page loads the new code.
 - The chimes are synthesized with WebAudio oscillators — no audio assets; the three patterns live in `playSynth()`, and the repeat volume steps are `VOLUME_STEPS = [1, 1.5, 2]`.
 - The master volume is `settings.volume` (0–100) and multiplies every playback; `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
-- The system-notification icon is a package asset: `assets/notify-69048277ac23.png` is published through the `./assets/*` export in `package.json`, and the client passes the URL from `require.asset('plugins/dsh-harness-orb/assets/...')` as the notification `icon`. The duration lives in `dsh-harness-orb.notify-seconds`, with the choices in `NOTIFY_DWELL_CHOICES` (10 seconds by default); `showNotification()` sets `requireInteraction: true` and `holdNotification()` closes the toast when its timer expires, while `closeActiveNotifications()` dismisses leftovers when reminders are turned off or the plugin unloads.
+- The system-notification icon is a package asset: `assets/notify-69048277ac23.png` is published through the `./assets/*` export in `package.json`, and the client passes the URL from `require.asset('plugins/dsh-harness-orb/assets/...')` as the notification `icon`. The duration lives in `dsh-harness-orb.notify-seconds`, with the choices in `NOTIFY_DWELL_CHOICES` (10 seconds by default); `showNotification()` sets `requireInteraction: true` and `holdNotification()` closes the toast when its timer expires, while `closeActiveNotifications()` dismisses leftovers when reminders are turned off or the plugin unloads. The notification tag comes from `notificationTag()`: Windows caps notification IDs at 64 UTF-16 units, and DSH 0.3 session ids are 44 characters, so each session contributes a 16-hex fingerprint and the longest tag is 42 characters.
 - The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
 - Quiet-hours detection and the end-of-quiet wake-up live in `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`: `quietAt` checks both the daily window and the one-off pause, and the wake-up resets the chains to the shortest gap.
 - Installing/upgrading is done by DSH's plugin installer (`pnpm` cloning over git); no build artifacts are committed.
