@@ -44,8 +44,6 @@ window.__ModuleLoader__.load({
     const QUIET_TO_KEY = 'dsh-harness-orb.quiet-to'
     /** One-off pause: the stored value is the timestamp at which it ends. */
     const SNOOZE_KEY = 'dsh-harness-orb.snooze-until'
-    /** Master reminder volume, in percent. */
-    const MASTER_VOLUME_KEY = 'dsh-harness-orb.volume'
     /** How long a system notification stays on screen, in seconds. */
     const NOTIFY_DWELL_KEY = 'dsh-harness-orb.notify-seconds'
     const NOTIFY_DWELL_DEFAULT = 10
@@ -172,10 +170,10 @@ window.__ModuleLoader__.load({
         notifySwitch: '系统通知',
         notifyUnavailable: '系统通知未获授权。',
         notifyTitle: '系统通知',
-        notifyDesc: '通知停留时间；「测试通知」只弹通知，不响铃。',
+        notifyDesc: '通知停留时间；「测试」只弹通知，不响铃。',
         notifyDwellLabel: '通知停留时间',
         notifySeconds: (seconds) => seconds + ' 秒',
-        notifyTest: '测试通知',
+        notifyTest: '测试',
         notifyTestTitle: '测试通知',
         notifyTestBody: '这是一条测试通知。',
         notifySent: '已发送测试通知。',
@@ -191,7 +189,7 @@ window.__ModuleLoader__.load({
         soundNowDefaultFor: (state) => '当前：' + state + ' · 内置铃音',
         soundNowFor: (state, name) => '当前：' + state + ' · ' + name,
         soundPick: '选择文件…',
-        soundPreview: '试听',
+        soundPreview: '测试',
         soundReset: '恢复默认',
         soundSaved: '已更换提示音。',
         soundSavedLong: '已更换提示音，默认播放前 5 秒。',
@@ -204,9 +202,6 @@ window.__ModuleLoader__.load({
         stillWaiting: '（仍在等你处理）',
         repeatSoundTitle: '重复时加大音量',
         repeatSoundDesc: '第 2 次约 1.5 倍，之后 2 倍。',
-        volumeTitle: '音量',
-        volumeValue: (percent) => percent + '%',
-        volumeDesc: '对所有提示音生效；0 为静音。',
         clipTitle: '播放片段',
         clipStart: '起点',
         clipLength: '时长',
@@ -220,8 +215,7 @@ window.__ModuleLoader__.load({
           : kind === 'question' ? '待回答' : kind === 'done' ? '回合完成' : '需处理',
         lastReminderOutcome: (outcome) => ({
           rang: '已响铃并通知',
-          system: '铃声不可用，已用系统音',
-          muted: '音量为 0，仅弹通知',
+          system: '已用系统音',
           front: '窗口在前台，未响',
           viewing: '正在查看，未响',
           quiet: '免打扰中，未响',
@@ -262,10 +256,10 @@ window.__ModuleLoader__.load({
         notifySwitch: 'System notifications',
         notifyUnavailable: 'System notifications are not allowed.',
         notifyTitle: 'System notification',
-        notifyDesc: 'How long a notification stays; Test notification shows the card only, without sound.',
+        notifyDesc: 'How long a notification stays; Test shows the card only, without sound.',
         notifyDwellLabel: 'Notification duration',
         notifySeconds: (seconds) => seconds + ' s',
-        notifyTest: 'Test notification',
+        notifyTest: 'Test',
         notifyTestTitle: 'Test notification',
         notifyTestBody: 'This is a test notification.',
         notifySent: 'Test notification sent.',
@@ -281,7 +275,7 @@ window.__ModuleLoader__.load({
         soundNowDefaultFor: (state) => 'Current: ' + state + ' · Built-in chime',
         soundNowFor: (state, name) => 'Current: ' + state + ' · ' + name,
         soundPick: 'Choose file…',
-        soundPreview: 'Preview',
+        soundPreview: 'Test',
         soundReset: 'Use default',
         soundSaved: 'Sound replaced.',
         soundSavedLong: 'Sound replaced; plays the first 5 seconds by default.',
@@ -294,9 +288,6 @@ window.__ModuleLoader__.load({
         stillWaiting: ' (still waiting for you)',
         repeatSoundTitle: 'Louder on repeats',
         repeatSoundDesc: 'About 1.5× on the second reminder, 2× after that.',
-        volumeTitle: 'Volume',
-        volumeValue: (percent) => percent + '%',
-        volumeDesc: 'Applies to all reminder sounds; 0 mutes.',
         clipTitle: 'Playback clip',
         clipStart: 'start',
         clipLength: 'length',
@@ -310,8 +301,7 @@ window.__ModuleLoader__.load({
           : kind === 'question' ? 'question' : kind === 'done' ? 'turn finished' : 'attention',
         lastReminderOutcome: (outcome) => ({
           rang: 'chimed and notified',
-          system: 'chime unavailable, system sound used',
-          muted: 'volume 0, notification only',
+          system: 'system sound used',
           front: 'window in front, no sound',
           viewing: 'viewing, no sound',
           quiet: 'quiet hours, no sound',
@@ -353,7 +343,6 @@ window.__ModuleLoader__.load({
       notifyEnabled: readFlag(NOTIFY_ENABLED_KEY, legacyEnabled),
       notifySeconds: readChoice(NOTIFY_DWELL_KEY, NOTIFY_DWELL_CHOICES, NOTIFY_DWELL_DEFAULT),
       escalateVolume: readFlag(VOLUME_KEY, true),
-      volume: readNumber(MASTER_VOLUME_KEY, 100, 0, 100),
       maxGap: readNumber(GAP_KEY, MAX_GAP_DEFAULT, 5, 30),
       quietDaily: readFlag(QUIET_KEY, false),
       quietFrom: readMinuteOfDay(QUIET_FROM_KEY, QUIET_FROM_DEFAULT),
@@ -380,8 +369,6 @@ window.__ModuleLoader__.load({
     let playing
     let permissionAttempts = 0
     let lastChimeAt = 0
-    /** Last reminder attempt, shown on the plugin page so a silent one explains itself. */
-    let lastReminder
     let quietTimer
     let clipSaveTimer
 
@@ -706,12 +693,6 @@ window.__ModuleLoader__.load({
       return { start: safeStart, length: safeLength }
     }
 
-    /** Master volume as a gain factor; 0 means the reminder makes no sound at all. */
-    function masterVolume() {
-      const percent = Number.isFinite(settings.volume) ? settings.volume : 100
-      return Math.min(1, Math.max(0, percent / 100))
-    }
-
     /** Play one slot's replacement; false when it holds none or cannot run. */
     function playSample(context, slot, volume) {
       const entry = sounds[slot]
@@ -747,7 +728,7 @@ window.__ModuleLoader__.load({
 
     /**
      * Play one slot; false when nothing audible could start (no context, blocked
-     * context, muted, or a failed audio graph), so the caller can fall back to the
+     * context, or a failed audio graph), so the caller can fall back to the
      * system notification's own sound.
      */
     function playSlot(slot, volume) {
@@ -756,10 +737,7 @@ window.__ModuleLoader__.load({
       unlockAudio()
       // A suspended context schedules tones nobody hears; let the OS beep instead.
       if (context.state !== 'running') return false
-      const base = typeof volume === 'number' && volume > 0 ? volume : 1
-      const factor = base * masterVolume()
-      // Volume 0 has to skip the tones entirely: an exponential ramp to zero throws.
-      if (!(factor > 0)) return false
+      const factor = typeof volume === 'number' && volume > 0 ? volume : 1
       if (playSample(context, slot, factor)) return true
       try {
         playSynth(context, slot, factor)
@@ -915,9 +893,9 @@ window.__ModuleLoader__.load({
       try {
         // Our own chime is the sound; when it could not start (no audio graph,
         // blocked before the first gesture, muted device) fall back to the system
-        // notification's own sound instead of a silent toast. Muting on purpose
-        // (volume 0 or sound reminders off) keeps the toast silent.
-        const silent = settings.volume === 0 || !settings.soundEnabled || chimePlayed === true
+        // notification's own sound instead of a silent toast. Sound reminders
+        // switched off keep the toast silent.
+        const silent = !settings.soundEnabled || chimePlayed === true
         const options = {
           body,
           tag,
@@ -1093,8 +1071,7 @@ window.__ModuleLoader__.load({
         ? showNotification(title, subject + suffix, reveal, tag, chimePlayed)
         : false
       if (settings.soundEnabled && settings.notifyEnabled) {
-        if (settings.volume === 0) noteReminder(kind, shown ? 'muted' : 'failed')
-        else if (chimePlayed && shown) noteReminder(kind, 'rang')
+        if (chimePlayed && shown) noteReminder(kind, 'rang')
         else if (chimePlayed) noteReminder(kind, 'rangOnly')
         else if (shown) noteReminder(kind, 'system')
         else noteReminder(kind, 'failed')
@@ -1106,8 +1083,13 @@ window.__ModuleLoader__.load({
     }
 
     function noteReminder(kind, outcome) {
-      lastReminder = { kind, outcome, at: Date.now() }
-      notifyUi()
+      try {
+        console.info('[dsh-harness-orb] ' + copy.lastReminderPrefix + ' '
+          + clockLabel(Date.now()) + ' · ' + copy.lastReminderKind(kind) + ' · '
+          + copy.lastReminderOutcome(outcome))
+      } catch (_error) {
+        /* Logging is best-effort and must not affect delivery. */
+      }
     }
 
     function kindOf(interaction) {
@@ -1753,15 +1735,6 @@ window.__ModuleLoader__.load({
           )
       }
 
-      const changeVolume = (event) => {
-        const next = Number(event.target.value)
-        if (!Number.isFinite(next)) return
-        settings.volume = Math.min(100, Math.max(0, Math.round(next)))
-        writeValue(MASTER_VOLUME_KEY, settings.volume)
-        notifyUi()
-        unlockAudio()
-      }
-
       const changeClip = (side) => (event) => {
         const value = Number(event.target.value)
         if (!Number.isFinite(value)) return
@@ -1826,22 +1799,6 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dsh-orb-title' }, copy.soundTitle),
             h('div', { className: 'dsh-orb-desc' },
               entry.name === '' ? copy.soundNowDefaultFor(stateName) : copy.soundNowFor(stateName, entry.name)),
-            h('div', { key: 'volume', className: 'dsh-orb-option' },
-              h('span', null, copy.volumeTitle),
-              h('input', {
-                type: 'range',
-                className: 'dsh-orb-range',
-                min: 0,
-                max: 100,
-                step: 5,
-                value: settings.volume,
-                'aria-label': copy.volumeTitle,
-                title: copy.volumeDesc,
-                onChange: changeVolume,
-                onPointerUp: previewClip,
-                onKeyUp: (event) => { if (previewKeys.has(event.key)) previewClip() },
-              }),
-              h('span', { className: 'dsh-orb-value' }, copy.volumeValue(settings.volume))),
             h('div', { key: 'repeat', className: 'dsh-orb-option' },
               h('span', null, copy.repeatSoundTitle),
               h('button', {
@@ -1888,12 +1845,6 @@ window.__ModuleLoader__.load({
                 }),
                 h('span', { className: 'dsh-orb-value' }, copy.clipValue(entry.length.toFixed(1))),
                 h('span', { className: 'dsh-orb-hint' }, copy.clipHint)),
-            lastReminder === undefined
-              ? null
-              : h('div', { key: 'last', className: 'dsh-orb-desc', role: 'status' },
-                copy.lastReminderPrefix + ' ' + clockLabel(lastReminder.at) + ' · '
-                + copy.lastReminderKind(lastReminder.kind) + ' · '
-                + copy.lastReminderOutcome(lastReminder.outcome)),
             status === null
               ? null
               : h('div', {

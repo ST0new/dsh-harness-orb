@@ -19,13 +19,13 @@ The green or amber dot in the sidebar is useful only when you happen to look bac
   - DSH is waiting for you — tool approvals, agent questions, and any other interaction that needs your confirmation.
 - **Reminds you while the window is in the background, and for any other session while it is in front**; only the session you are currently viewing stays quiet, so the app never interrupts your own reading.
 - **The notification names the session**; clicking it opens that session, and in DSH Desktop a minimized or covered window is restored and brought to the front.
-- **System notifications carry the plugin icon**, stay for a configurable time (5 / 10 / 30 / 60 seconds, 10 by default), and close when that time is up; a **Test notification** button on the plugin page confirms that system notifications appear without waiting for a real reminder.
+- **System notifications carry the plugin icon**, stay for a configurable time (5 / 10 / 30 / 60 seconds, 10 by default), and close when that time is up; a **Test** button on the plugin page confirms that system notifications appear without waiting for a real reminder.
 - **No limit on repeats**: an unhandled reminder keeps repeating, with gaps widening from 2 minutes up to the limit (15 minutes by default) and then holding that rhythm until you handle it or open that session. Seeing it and walking away still gets you called back.
 - **The longest gap is configurable**: 5 / 10 / 15 / 30 minutes, 15 by default.
 - **Quiet hours**: a fixed window each day, and a one-off pause of 30 minutes / 1 hour / 4 hours / until tomorrow morning. Nothing rings during quiet time; the reminder is not dropped and resumes when the quiet time ends.
 - **Closing and reopening does not silence it**: on startup, reminders that are still waiting (unanswered requests, "finished" turns still unread in the sidebar) are adopted and chased on the same rhythm.
 - **Three independent sounds**, one per state (finished / approval / question): the built-in chime, or your own audio file.
-- **Adjustable volume**: 0–100%, applied to the built-in chime and to custom files alike; drag fully left to mute.
+- **Volume follows the system**: there is no separate plugin volume; reminder sounds play at the system's current volume.
 - **Pick a clip from your own file**: drag the start and length (0.3–5 seconds), so a long file only rings that segment; the choice is stored with the file on this machine.
 - **Louder on repeats**: about 1.5x on the second reminder and 2x afterwards, with a switch to turn it off.
 
@@ -72,26 +72,25 @@ The settings live on **the plugin's own detail page** (Settings → Plugins → 
 
 ![Reminder settings on the plugin detail page (older screenshot)](docs/images/plugin-config.png)
 
-> Screenshot of the plugin detail page (dark theme; the shot is older, so the later Volume, Playback clip and System notification rows are not shown). Changes apply immediately, with no Save button — the preferences stay in this browser.
+> Screenshot of the plugin detail page (dark theme; the shot is older, so the later Playback clip and System notification rows are not shown). Changes apply immediately, with no Save button — the preferences stay in this browser.
 
 | Where | Control | Default | Notes |
 | --- | --- | --- | --- |
-| Enable reminders | Sound reminder / System notifications switches | Both on | Control chimes and notifications independently; turning sound on plays a preview, turning notifications on requests permission when needed |
+| Enable reminders | Sound reminder / System notifications switches | Both on | Control chimes and notifications independently; turning sound on plays a sample chime, turning notifications on requests permission when needed |
 | Reminder sound | Dropdown | Finished | Switches the slot (Finished / Approval / Question); each slot stores its own source |
-| Choose file… | Button | — | Replaces the current slot's source and previews it at once |
-| Preview | Button | — | Plays the current slot once, at the current volume |
+| Choose file… | Button | — | Replaces the current slot's source and plays it at once |
+| Test (reminder sound) | Button | — | Plays the current slot once |
 | Use default | Button | — | Appears only when the current slot has a custom file; returns it to the built-in chime |
-| Volume | Slider | 100% | 0–100%, applies to every slot; 0 mutes |
 | Louder on repeats | Switch | On | The second reminder plays at about 1.5x and later ones at 2x; off keeps every reminder at the same level |
 | Playback clip | Two sliders | start 0 s, 5 s long | Shown for a custom file only; length 0.3–5 seconds, and the start limit tightens with the chosen length |
 | System notification | Dropdown | 10 s | Notification duration: 5 / 10 / 30 / 60 seconds; closes when the time is up |
-| Test notification | Button | — | Shows one test notification, without sound |
+| Test (system notification) | Button | — | Shows one test notification, without sound |
 | Longest repeat gap | Dropdown | 15 min | 5 / 10 / 15 / 30 minutes; the widening gaps hold at this value |
 | Quiet hours | Daily switch | Off | Turning it on shows the start/end dropdowns |
 | Daily quiet hours | Two dropdowns | 22:00–08:00 | Half-hour steps (00:00–23:30); a start after the end crosses midnight |
 | Pause… | Dropdown | Off | 30 minutes / 1 hour / 4 hours / until tomorrow 08:00; a "Resume" button appears while paused |
 
-The two switches in **Enable reminders** are independent: sound alone never shows a notification; system notifications alone stay silent; both off stops reminders until one is turned back on. Preview and Test notification are manual actions and work regardless of these switches.
+The two switches in **Enable reminders** are independent: sound alone never shows a notification; system notifications alone stay silent; both off stops reminders until one is turned back on. Both **Test** buttons are manual actions and work regardless of these switches.
 
 The quiet-hours row shows its status only while daily quiet hours or a pause is active, for example "Daily 22:00–08:00 (next day) · Paused until 23:40".
 
@@ -99,11 +98,11 @@ How a custom sound is handled:
 
 - Any format the browser can decode (mp3 / wav / ogg / m4a); 4 MB per file;
 - It plays 5 seconds from the start by default; the **Playback clip** sliders choose the start and length (0.3–5 seconds), and that choice is stored with the file so later reminders use it;
-- Volume is peak-normalized to the level of the built-in chime, then multiplied by the master volume, so a loud file does not blow out your ears;
+- Volume is peak-normalized to the level of the built-in chime, so a loud file does not blow out your ears; the plugin no longer adjusts volume separately and follows the system volume;
 - A new reminder cuts off the previous playback instead of stacking;
 - A file that cannot be decoded is reported clearly and **the previous source stays** — the reminder never goes silent.
 
-The reminder-sound row also shows **the last reminder's time and outcome** (chimed and notified / chimed, notification did not show / notification only (sound off) / chime only (notifications off) / viewing, no sound / quiet hours / volume 0, notification only / notification did not show). When a reminder seems silent, read that line first: it says whether the plugin even received the pending event, and which rule held it back.
+Each reminder's time and outcome are written to the browser console with the `[dsh-harness-orb]` prefix instead of appearing in the settings area.
 
 ## Behavior
 
@@ -137,7 +136,7 @@ flowchart TD
 
 **Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
 
-**System notification**: the card carries the plugin icon, the session name and the status text; the title says what happened (turn finished, waiting for approval, and so on), the body shows "workspace · session" and falls back to the session name alone when the combined text is wider than about 28 Chinese characters (or when the Session has no Workspace). There are no internal tool names, and repeats add the waiting time at the end. **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; clicking the test notification only restores the window.
+**System notification**: the card carries the plugin icon, the session name and the status text; the title says what happened (turn finished, waiting for approval, and so on), the body shows "workspace · session" and falls back to the session name alone when the combined text is wider than about 28 Chinese characters (or when the Session has no Workspace). There are no internal tool names, and repeats add the waiting time at the end. **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; the **Test** button only restores the window.
 
 **Front-window check**: `document.hidden || !document.hasFocus()`.
 
@@ -150,7 +149,6 @@ Everything stays in **this browser origin on this machine** — nothing is uploa
 | Sound reminder switch | `localStorage` | `dsh-harness-orb.sound-enabled` |
 | System notification switch | `localStorage` | `dsh-harness-orb.notify-enabled` |
 | Louder repeats | `localStorage` | `dsh-harness-orb.repeat-volume` |
-| Master volume | `localStorage` | `dsh-harness-orb.volume` |
 | Notification duration (seconds) | `localStorage` | `dsh-harness-orb.notify-seconds` |
 | Longest repeat gap | `localStorage` | `dsh-harness-orb.max-gap` |
 | Daily quiet hours (switch / start / end) | `localStorage` | `dsh-harness-orb.quiet-daily` / `.quiet-from` / `.quiet-to` |
@@ -158,6 +156,8 @@ Everything stays in **this browser origin on this machine** — nothing is uploa
 | The three slots' custom sounds (with their playback clips) | `IndexedDB` database `dsh-harness-orb` → store `sounds` | `done` / `approval` / `question` |
 
 The old master key `dsh-harness-orb.reminders` seeds both switches only while their own keys are absent.
+
+The old volume key `dsh-harness-orb.volume` is no longer read; volume follows the system.
 
 The DSH Desktop window origin is `dsh-app://app` (not a random port), so these preferences survive app restarts; opening `127.0.0.1:<port>` in a browser is a different origin with separate preferences.
 
@@ -191,12 +191,13 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 ### 0.0.3
 
 - Support for the latest DeepSeek Harness (0.3). 0.3 split the per-session status into a dedicated `uiSession.sessionStatus` service; the plugin now subscribes to that service directly (the older `uiSession` property still works as a fallback), and reminders work again after the upgrade.
-- System notifications carry the plugin icon; added a notification duration setting (5 / 10 / 30 / 60 seconds, 10 by default) and a **Test notification** button.
+- System notifications carry the plugin icon; added a notification duration setting (5 / 10 / 30 / 60 seconds, 10 by default) and a **Test** button.
 - Fixed real reminders chiming without a system notification: DSH 0.3 session ids are 44 characters, which made the old tag 65 characters (longer for approval / question) and exceeded the Windows 64-character notification ID limit. The tag is now a per-session fingerprint, and the last-reminder line reports "chimed, notification did not show".
-- Clicking a system notification now restores and raises a minimized or background DSH Desktop window and opens the corresponding session; clicking Test notification restores the window too.
+- Clicking a system notification now restores and raises a minimized or background DSH Desktop window and opens the corresponding session; clicking **Test** restores the window too.
 - Trimmed system-notification copy: the body shows "workspace · session" and falls back to the session name alone when the text is too long; internal tool names (such as `plugin_manager`) and descriptions that repeat the title are gone, and the test notification copy is shorter too.
 - Decluttered the plugin page: removed the detail note, reordered settings to Enable reminders → Reminder sound → System notification → Longest repeat gap → Quiet hours, and shortened the plugin description, row descriptions and status copy.
 - Split Enable reminders into two independent switches: sound and system notifications can be turned off separately; sound alone shows no notification, notifications alone stay silent, and turning both off pauses repeats. The old single switch seeds both new switches.
+- Streamlined the sound and notification settings: both buttons are now named **Test**; Last reminder moved out of settings into a browser-console log; the separate plugin volume slider is gone (volume follows the system), while Louder on repeats stays.
 
 ## Uninstall
 
@@ -231,7 +232,7 @@ dsh-harness-orb/
 - No build step: `client.js` is the final artifact, loaded directly by DSH's client module loader; publishing is pushing to `main`.
 - For local development, install with **Option 2 (local folder)**: the folder is linked into the profile, so after editing a file, switch the plugin off and on again and the page loads the new code.
 - The chimes are synthesized with WebAudio oscillators — no audio assets; the three patterns live in `playSynth()`, and the repeat volume steps are `VOLUME_STEPS = [1, 1.5, 2]`.
-- The master volume is `settings.volume` (0–100) and multiplies every playback; `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
+- There is no separate plugin master volume: the old `dsh-harness-orb.volume` is no longer read, and sounds play at the system's current volume. `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
 - The system-notification icon is a package asset: `assets/notify-69048277ac23.png` is published through the `./assets/*` export in `package.json`, and the client passes the URL from `require.asset('plugins/dsh-harness-orb/assets/...')` as the notification `icon`. The duration lives in `dsh-harness-orb.notify-seconds`, with the choices in `NOTIFY_DWELL_CHOICES` (10 seconds by default); `showNotification()` sets `requireInteraction: true` and `holdNotification()` closes the toast when its timer expires, while `closeActiveNotifications()` dismisses leftovers when the system notification switch is turned off or the plugin unloads. The notification tag comes from `notificationTag()`: Windows caps notification IDs at 64 UTF-16 units, and DSH 0.3 session ids are 44 characters, so each session contributes a 16-hex fingerprint and the longest tag is 42 characters.
 - On a notification click, `requestDesktopFocus()` in `client.js` POSTs `/dsh-harness-orb/focus` only in DSH Desktop (where `window.dshDesktop` exists), then still calls `window.focus()` and opens the session. `index.js` checks the owner peer and the `x-dsh-harness-orb: focus` header, then `desktop-focus.js` spawns the current Electron executable again with `ELECTRON_RUN_AS_NODE` removed (the new instance exits at once); DSH's `second-instance` handler performs restore → show → focus. Browsers do not call this endpoint.
 - The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
