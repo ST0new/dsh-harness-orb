@@ -18,7 +18,7 @@ The green or amber dot in the sidebar is useful only when you happen to look bac
   - A turn finishes (including the session you are currently viewing);
   - DSH is waiting for you — tool approvals, agent questions, and any other interaction that needs your confirmation.
 - **Reminds you while the window is in the background, and for any other session while it is in front**; only the session you are currently viewing stays quiet, so the app never interrupts your own reading.
-- **The notification names the session**; clicking it brings the window forward and opens that session.
+- **The notification names the session**; clicking it opens that session, and in DSH Desktop a minimized or covered window is restored and brought to the front.
 - **System notifications carry the plugin icon**, stay for a configurable time (5 / 10 / 30 / 60 seconds, 10 by default), and close when that time is up; a **Test notification** button on the plugin page confirms that system notifications appear without waiting for a real reminder.
 - **No limit on repeats**: an unhandled reminder keeps repeating, with gaps widening from 2 minutes up to the limit (15 minutes by default) and then holding that rhythm until you handle it or open that session. Seeing it and walking away still gets you called back.
 - **The longest gap is configurable**: 5 / 10 / 15 / 30 minutes, 15 by default.
@@ -135,7 +135,7 @@ flowchart TD
 
 **Taking over on reopen**: reminders that already exist when the page opens are not folded into the baseline and ignored — unanswered requests and "finished but unread" turns enter the repeat chain again; they ring at once when the window is in the background or the reminder belongs to another session. So "approval waiting / turn finished → quit the app → reopen" does not silence that reminder for good.
 
-**System notification**: the card carries the plugin icon, the session name and the status text; **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card.
+**System notification**: the card carries the plugin icon, the session name and the status text; **Notification duration** decides how long it stays on screen, and the plugin closes it then. Style, position and whether it appears at all are decided by the system; on Windows, turning off notifications for this app or enabling focus mode hides the card. Clicking the card asks DSH Desktop to restore and raise the primary window (including from minimized) and then opens that session; clicking the test notification only restores the window.
 
 **Front-window check**: `document.hidden || !document.hasFocus()`.
 
@@ -160,11 +160,12 @@ The plugin does not read file contents, does not use the network, and does not w
 
 ## Compatibility
 
-It depends on these DSH client contracts; if DSH changes them, the plugin may need to follow:
+It depends on these DSH contracts; if DSH changes them, the plugin may need to follow:
 
 - Services: `uiSession.sessionStatus` (a dedicated service since DSH 0.3; older releases hang it off `uiSession` — the plugin accepts both and waits for it), `sessions` (session list rows), `uiWorkspace` (`openSession`)
 - Slot: `plugins.bundle.config` (the configuration seat on the plugin detail page, keyed by package name)
 - Browser capabilities: `Notification`, `AudioContext`, `IndexedDB`
+- Host: `webServer` (only for this plugin's own `POST /dsh-harness-orb/focus` endpoint) and DSH Desktop's single-instance activation (relaunching restores and focuses the primary window)
 
 Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / English UI). The plugin is not published to npm; it has been installed and confirmed that the plugin row activates and the configuration area renders on the plugin detail page. The repeat-chain timing was verified step by step with a fake-clock script (silent in front, repeats at 2/4/8/limit minutes after walking away, stopping on handling or opening the session, rhythm reset on returning to the front, takeover on reopen, muting during quiet time and resuming when it ends, the gap limit taking effect), but it has not been timed manually for long stretches on a real machine.
 
@@ -175,6 +176,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - **Quiet hours do not interrupt a running turn**: they only mute reminders; they do not pause the session or its tool calls.
 - **The session you are currently viewing** rings once when it finishes and does not enter the repeat chain — DSH only marks stops outside the main view as unread, so there is no "unhandled" state to track, and no dot is left in the sidebar.
 - **System notifications need permission**: without it only the chime remains, and the switch row's description says so; the permission prompt is asked at most twice, never on every click. If notifications for this app are turned off or focus mode is on, the card is hidden and the duration setting has no visible effect.
+- **Click-to-restore only works in DSH Desktop**: a browser uses its own notification-click behaviour; the desktop restore relaunches DSH to trigger its single-instance activation and depends on Desktop keeping that behaviour.
 - **A blocked audio graph falls back to the system notification sound**: a browser may keep WebAudio suspended until the first interaction, or the graph may fail; the toast then uses the system's own sound instead of staying silent, and a failed chime never swallows the notification.
 - **Subagents and sessions not listed in the sidebar** are not reminded about.
 - A custom sound shows its **file name**: browsers do not expose the full path for security, and the file content is stored in IndexedDB on this machine.
@@ -186,6 +188,7 @@ Developed and verified on DSH Desktop (Windows, profile `desktop`, Chinese / Eng
 - Support for the latest DeepSeek Harness (0.3). 0.3 split the per-session status into a dedicated `uiSession.sessionStatus` service; the plugin now subscribes to that service directly (the older `uiSession` property still works as a fallback), and reminders work again after the upgrade.
 - System notifications carry the plugin icon; added a notification duration setting (5 / 10 / 30 / 60 seconds, 10 by default) and a **Test notification** button.
 - Fixed real reminders chiming without a system notification: DSH 0.3 session ids are 44 characters, which made the old tag 65 characters (longer for approval / question) and exceeded the Windows 64-character notification ID limit. The tag is now a per-session fingerprint, and the last-reminder line reports "chimed, notification did not show".
+- Clicking a system notification now restores and raises a minimized or background DSH Desktop window and opens the corresponding session; clicking Test notification restores the window too.
 
 ## Uninstall
 
@@ -196,7 +199,8 @@ Settings → Plugins → remove this plugin (or turn off the switch). The config
 ```
 dsh-harness-orb/
 ├── client.js          # Browser half: detection, chime, notification, settings rows (all the logic)
-├── index.js           # Host half: empty, just so the bundle has an active row
+├── index.js           # Host half: owner-only POST /dsh-harness-orb/focus endpoint
+├── desktop-focus.js   # Host helper: relaunches DSH so its single-instance handshake raises the window
 ├── cordis.patch.yml   # Loader patch: inserts the dsh-harness-orb row
 ├── package.json       # Package declaration and the dsh.bundle / dsh.client manifest
 ├── icon.svg           # Plugin icon
@@ -221,6 +225,7 @@ dsh-harness-orb/
 - The chimes are synthesized with WebAudio oscillators — no audio assets; the three patterns live in `playSynth()`, and the repeat volume steps are `VOLUME_STEPS = [1, 1.5, 2]`.
 - The master volume is `settings.volume` (0–100) and multiplies every playback; `clipFor()` keeps a custom file's window inside the decoded duration and the five-second cap, and `playSample()` starts it with `source.start(0, start, length)`.
 - The system-notification icon is a package asset: `assets/notify-69048277ac23.png` is published through the `./assets/*` export in `package.json`, and the client passes the URL from `require.asset('plugins/dsh-harness-orb/assets/...')` as the notification `icon`. The duration lives in `dsh-harness-orb.notify-seconds`, with the choices in `NOTIFY_DWELL_CHOICES` (10 seconds by default); `showNotification()` sets `requireInteraction: true` and `holdNotification()` closes the toast when its timer expires, while `closeActiveNotifications()` dismisses leftovers when reminders are turned off or the plugin unloads. The notification tag comes from `notificationTag()`: Windows caps notification IDs at 64 UTF-16 units, and DSH 0.3 session ids are 44 characters, so each session contributes a 16-hex fingerprint and the longest tag is 42 characters.
+- On a notification click, `requestDesktopFocus()` in `client.js` POSTs `/dsh-harness-orb/focus` only in DSH Desktop (where `window.dshDesktop` exists), then still calls `window.focus()` and opens the session. `index.js` checks the owner peer and the `x-dsh-harness-orb: focus` header, then `desktop-focus.js` spawns the current Electron executable again with `ELECTRON_RUN_AS_NODE` removed (the new instance exits at once); DSH's `second-instance` handler performs restore → show → focus. Browsers do not call this endpoint.
 - The repeat gaps are `REPEAT_GAPS = [2, 4, 8, 15]` (minutes, relative to the previous reminder), effectively `min(step, settings.maxGap)` — so a 15-minute limit gives 2, 4, 8, 15, 15…, and a 5-minute limit gives 2, 4, 5, 5…; `MAX_GAP_CHOICES` defines the dropdown options.
 - Quiet-hours detection and the end-of-quiet wake-up live in `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`: `quietAt` checks both the daily window and the one-off pause, and the wake-up resets the chains to the shortest gap.
 - Installing/upgrading is done by DSH's plugin installer (`pnpm` cloning over git); no build artifacts are committed.

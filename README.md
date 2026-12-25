@@ -18,7 +18,7 @@
   - 回合跑完（包括你正开着的那条会话）；
   - DSH 正在等你——工具审批、智能体提问，以及其它需要你确认的交互。
 - **窗口不在前台时提醒**；窗口在前台时，只要完成或待处理的是**另一个会话**也会响，正在看的那个会话不打扰。
-- **通知带会话名**，点击通知会切回窗口并直接打开那条会话。
+- **通知带会话名**，点击通知会直接打开那条会话；在 DSH Desktop 里，最小化或被挡住的窗口也会恢复并置于前台。
 - **系统通知带插件图标**，停留时间可设（5 / 10 / 30 / 60 秒，默认 10 秒），到时间自动收起；插件页有「测试通知」按钮，不用等真实提醒就能确认系统通知能弹出。
 - **重复提醒没有次数上限**：没人处理的提醒会一直重复，间隔从 2 分钟起逐步加长，到上限（默认 15 分钟）后按这个节奏继续，直到你处理它或打开那条会话。你看到了但走开，也照样会被叫回来。
 - **间隔上限可改**：5 / 10 / 15 / 30 分钟，默认 15。
@@ -133,7 +133,7 @@ flowchart TD
 
 **重开接管**：页面打开时已经存在的提醒不会被当作"基线"忽略——仍在等待的请求、侧栏里还没读的"跑完"，都会重新进入重复链；如果窗口是在后台打开的，会立刻提醒一次。这样"审批待处理 / 回合跑完 → 关掉应用 → 重开"不会让那条提醒从此静音。
 
-**系统通知**：卡片带插件图标、会话名和状态文字；「通知停留时间」决定它留在屏幕上多久，到时由插件关闭。卡片的样式、位置以及是否显示由系统决定；Windows 上关闭该应用的通知或开启专注模式时，卡片会被隐藏。
+**系统通知**：卡片带插件图标、会话名和状态文字；「通知停留时间」决定它留在屏幕上多久，到时由插件关闭。卡片的样式、位置以及是否显示由系统决定；Windows 上关闭该应用的通知或开启专注模式时，卡片会被隐藏。点击卡片会请求 DSH Desktop 恢复并前置主窗口（最小化也可恢复），然后打开对应会话；「测试通知」只弹卡片，点击时只恢复窗口。
 
 **窗口在前台的判断**：`document.hidden || !document.hasFocus()`。
 
@@ -158,11 +158,12 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 
 ## 兼容性
 
-依赖 DSH 客户端的以下能力，DSH 若调整这些契约，插件可能需要跟着更新：
+依赖 DSH 的以下能力，DSH 若调整这些契约，插件可能需要跟着更新：
 
 - 服务：`uiSession.sessionStatus`（DSH 0.3 起是独立服务，旧版挂在 `uiSession` 上；插件两种都兼容并会等待它就绪）、`sessions`（会话列表行）、`uiWorkspace`（`openSession`）
 - 槽位：`plugins.bundle.config`（插件详情页的配置区，按包名索引）
 - 浏览器能力：`Notification`、`AudioContext`、`IndexedDB`
+- Host：`webServer`（仅用于本插件自己的 `POST /dsh-harness-orb/focus` 入口）、DSH Desktop 的单实例激活（再次启动可执行文件时，由 DSH 恢复并聚焦主窗口）
 
 开发与验证环境：DSH Desktop（Windows，profile `desktop`，中文 / 英文界面）。插件未发布到 npm；已安装并确认插件行激活、配置区渲染在插件详情页。重复链的时序用假时钟脚本逐档验证过（前台静音、走开后按 2/4/8/上限 分钟重复、处理或打开会话即停、回前台重置节奏、重开接管、免打扰静音后按时段结束恢复、间隔上限生效），未在真机上长时间人工计时。
 
@@ -173,6 +174,7 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 - **免打扰不打断正在跑的回合**：它只让提醒静音，不会暂停会话或工具调用。
 - **当前正在查看的会话**完成时只响一次、不进入重复链——DSH 只把非主视图的停止标记为未读，这里没有"未处理"可追踪，所以它也不会在侧栏留点。
 - **系统通知需要权限**：权限不可用时只剩提示音，开关那一行的描述会说明；授权提示最多询问两次，不会每次点击都弹。系统关闭该应用的通知或开启专注模式时，卡片会被收起，停留时间设置也就看不出来。
+- **点击通知恢复窗口仅桌面版支持**：浏览器版沿用浏览器自身的通知点击行为；桌面版的恢复通过再次启动 DSH 触发其单实例激活，因此依赖 DSH Desktop 保持这套行为。
 - **音频上下文不可用时改用系统提示音**：浏览器在用户首次交互前可能挂起 WebAudio，或音频图出错；这时通知会改用系统自带的提示音，不会变成静默，响铃失败也不会吞掉通知。
 - **子智能体 / 未在侧栏列出的会话**不提醒。
 - 自定义音源显示的是**文件名**：浏览器出于安全不提供完整路径，文件内容保存在本机 IndexedDB 中。
@@ -184,6 +186,7 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 - 支持最新版 DeepSeek Harness（0.3）。0.3 把每会话状态拆成独立的 `uiSession.sessionStatus` 服务，插件改为直接订阅这个服务（旧版挂在 `uiSession` 上的属性仍然兼容），升级后的提醒恢复正常。
 - 系统通知带插件图标；新增通知停留时间设置（5 / 10 / 30 / 60 秒，默认 10 秒）和「测试通知」按钮。
 - 修复真实提醒只响铃、不弹系统通知的问题：DSH 0.3 的 44 字符会话 ID 让旧通知标签达到 65 个字符（审批 / 回答更长），超过 Windows 通知 ID 的 64 字符上限；标签改为会话指纹，「最近一次提醒」也会显示「已响铃，通知未弹出」。
+- 点击系统通知会把最小化或处于后台的 DSH Desktop 窗口恢复并置于前台，并继续打开对应会话；点击「测试通知」也会恢复窗口。
 
 ## 卸载
 
@@ -194,7 +197,8 @@ DSH Desktop 的应用窗口来源是 `dsh-app://app`（不是随机端口），�
 ```
 dsh-harness-orb/
 ├── client.js          # 浏览器端：检测、响铃、通知、设置行（全部逻辑）
-├── index.js           # Host 端：空实现，仅让 bundle 有一个激活的行
+├── index.js           # Host 端：提供仅限 owner 的 POST /dsh-harness-orb/focus
+├── desktop-focus.js   # Host 端辅助：借 DSH 单实例激活恢复并聚焦主窗口
 ├── cordis.patch.yml   # Loader 补丁：插入 dsh-harness-orb 这一行
 ├── package.json       # 包声明与 dsh.bundle / dsh.client 清单
 ├── icon.svg           # 插件图标
@@ -219,6 +223,7 @@ dsh-harness-orb/
 - 提示音是 WebAudio 实时合成的正弦音，没有音频资源文件；三档音型定义在 `playSynth()`，重复提醒的音量档位是 `VOLUME_STEPS = [1, 1.5, 2]`。
 - 主音量存在 `settings.volume`（0–100），播放时统一乘上；自定义音源的播放窗口由 `clipFor()` 夹在文件长度与 5 秒上限内，`playSample()` 用 `source.start(0, start, length)` 播这一段。
 - 系统通知图标是包资源：`assets/notify-69048277ac23.png` 经 `package.json` 的 `./assets/*` 导出，客户端用 `require.asset('plugins/dsh-harness-orb/assets/...')` 取地址后传给通知的 `icon`。停留时间存在 `dsh-harness-orb.notify-seconds`，可选值在 `NOTIFY_DWELL_CHOICES`（默认 10 秒）；`showNotification()` 设 `requireInteraction: true`，由 `holdNotification()` 的定时器到点 `close()`，`closeActiveNotifications()` 在关闭总开关或卸载时收起残留通知。通知标签由 `notificationTag()` 生成：Windows 通知 ID 上限 64 个 UTF-16 字符，DSH 0.3 的会话 ID 有 44 个字符，因此每会话只取 16 位指纹，标签最长 42 个字符。
+- 点击通知时，`client.js` 的 `requestDesktopFocus()` 只在 DSH Desktop 页（存在 `window.dshDesktop`）里 POST `/dsh-harness-orb/focus`，之后仍然调用 `window.focus()` 并打开对应会话。`index.js` 校验 owner 身份和 `x-dsh-harness-orb: focus` 请求头后，交给 `desktop-focus.js`：去掉 `ELECTRON_RUN_AS_NODE` 再启动一次当前 Electron 可执行文件（新实例会立刻退出），DSH 主进程的 `second-instance` 处理会执行 restore → show → focus。浏览器版不调用这个入口。
 - 重复提醒的间隔是 `REPEAT_GAPS = [2, 4, 8, 15]`（分钟，相对上一次提醒），实际取 `min(该档, settings.maxGap)`，所以上限 15 分钟时是 2、4、8、15、15…，上限 5 分钟时是 2、4、5、5…；`MAX_GAP_CHOICES` 决定下拉里可选的档位。
 - 免打扰的判定与结束唤醒在 `quietAt()` / `quietEnd()` / `scheduleQuietWatch()`：`quietAt` 同时看每日时段与临时暂停，结束唤醒会把重复链重置到最短间隔。
 - 客户端文案必须把 `locale` 列进 `inject`，并用 `ctx.locale.subscribe(...)` 跟随快照：本地化运行时有可能是本插件之后才就绪的，启动时只读一次 `ctx.get('locale')` 会让界面一直停在英文（DSH 官方客户端的写法就是 `inject = [..., 'locale', ...]`）。`copyFor()` 还以 `<html lang>` 兜底。

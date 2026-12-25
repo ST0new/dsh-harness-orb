@@ -872,6 +872,26 @@ window.__ModuleLoader__.load({
       activeNotifications.clear()
     }
 
+    /**
+     * Ask the Host to raise DSH Desktop. Page JavaScript cannot restore a
+     * minimized window; the Host endpoint uses DSH's single-instance activation.
+     */
+    function requestDesktopFocus() {
+      try {
+        if (!window.dshDesktop || typeof window.fetch !== 'function') return
+        // Nothing to restore while the page is visible and already focused.
+        if (!document.hidden && document.hasFocus()) return
+        const pending = window.fetch('/dsh-harness-orb/focus', {
+          method: 'POST',
+          headers: { 'x-dsh-harness-orb': 'focus' },
+          cache: 'no-store',
+        })
+        if (pending && typeof pending.catch === 'function') pending.catch(() => {})
+      } catch (_error) {
+        /* window.focus() below still runs. */
+      }
+    }
+
     function showNotification(title, body, onClick, tag, chimePlayed) {
       if (notificationPermission() !== 'granted') return false
       try {
@@ -894,6 +914,7 @@ window.__ModuleLoader__.load({
         if (typeof onClick === 'function') {
           notification.onclick = () => {
             try {
+              requestDesktopFocus()
               window.focus()
               onClick()
             } finally {
