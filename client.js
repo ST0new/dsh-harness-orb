@@ -198,9 +198,10 @@ window.__ModuleLoader__.load({
         soundUndecodable: '无法解码，仍用原提示音。',
         soundTooBig: '文件超过 4 MB。',
         soundDiskFailed: '无法保存到本机，刷新后会恢复原提示音。',
-        waitingForSeconds: (seconds) => '（已等 ' + seconds + ' 秒）',
-        waitingFor: (minutes) => '（已等 ' + minutes + ' 分钟）',
-        stillWaiting: '（仍在等你处理）',
+        sessionPrefix: '会话：',
+        repeatAgain: '再次提醒',
+        waitingForSeconds: (seconds) => '已等 ' + seconds + ' 秒',
+        waitingFor: (minutes) => '已等 ' + minutes + ' 分钟',
         repeatSoundTitle: '重复时加大音量',
         repeatSoundDesc: '第 2 次约 1.5 倍，之后 2 倍。',
         clipTitle: '播放片段',
@@ -213,7 +214,7 @@ window.__ModuleLoader__.load({
         lastReminderPrefix: '上次提醒',
         lastReminderKind: (kind) => kind === 'approval'
           ? '待审批'
-          : kind === 'question' ? '待回答' : kind === 'done' ? '回合完成' : '需处理',
+          : kind === 'question' ? '待回答' : kind === 'done' ? '本轮已完成' : '需要你确认',
         lastReminderOutcome: (outcome) => ({
           rang: '已响铃并通知',
           system: '已用系统音',
@@ -251,10 +252,10 @@ window.__ModuleLoader__.load({
         quietSnoozeMorning: '到明天 08:00',
         quietResume: '恢复提醒',
         quietEqual: '起止时间相同，不会免打扰。',
-        doneTitle: '回合完成',
-        approvalTitle: '等待你的批准',
-        questionTitle: '等待你的回答',
-        attentionTitle: '需要你处理',
+        doneTitle: '本轮已完成',
+        approvalTitle: '等你批准',
+        questionTitle: '等你回答',
+        attentionTitle: '需要你确认',
       },
       en: {
         rowTitle: 'Enable reminders',
@@ -290,9 +291,10 @@ window.__ModuleLoader__.load({
         soundUndecodable: 'Could not decode this file; keeping the previous sound.',
         soundTooBig: 'File is over the 4 MB limit.',
         soundDiskFailed: 'Could not save it here; the previous sound returns after a reload.',
-        waitingForSeconds: (seconds) => ' (waiting ' + seconds + ' s)',
-        waitingFor: (minutes) => ' (waiting ' + minutes + ' min)',
-        stillWaiting: ' (still waiting for you)',
+        sessionPrefix: 'Session: ',
+        repeatAgain: 'Reminder again',
+        waitingForSeconds: (seconds) => 'waiting ' + seconds + ' s',
+        waitingFor: (minutes) => 'waiting ' + minutes + ' min',
         repeatSoundTitle: 'Louder on repeats',
         repeatSoundDesc: 'About 1.5× on the second reminder, 2× after that.',
         clipTitle: 'Playback clip',
@@ -343,10 +345,10 @@ window.__ModuleLoader__.load({
         quietSnoozeMorning: 'Until tomorrow 08:00',
         quietResume: 'Resume',
         quietEqual: 'Same start and end; no quiet time.',
-        doneTitle: 'Turn finished',
-        approvalTitle: 'Waiting for your approval',
-        questionTitle: 'Waiting for your answer',
-        attentionTitle: 'Needs your attention',
+        doneTitle: 'This turn is done',
+        approvalTitle: 'Approval needed',
+        questionTitle: 'Answer needed',
+        attentionTitle: 'Confirmation needed',
       },
     }
 
@@ -1020,16 +1022,16 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * What a notification body names: `workspace · session` when it fits the
-     * width budget, otherwise just the session name. The session title itself
-     * is never truncated.
+     * The first body line: `workspace · 会话：name` when it fits the width budget,
+     * otherwise just `会话：name`. The session title itself is never truncated.
      */
     function notificationSubject(sessionId) {
       const session = sessionLabel(sessionId)
       const workspace = workspaceTitleFor(sessionId)
-      if (workspace === '') return session
-      const combined = workspace + ' · ' + session
-      return textWidth(combined) <= NOTIFICATION_SUBJECT_MAX_WIDTH ? combined : session
+      const labelled = copy.sessionPrefix + session
+      if (workspace === '') return labelled
+      const combined = workspace + ' · ' + labelled
+      return textWidth(combined) <= NOTIFICATION_SUBJECT_MAX_WIDTH ? combined : labelled
     }
 
     /** A subagent row, or a row the sidebar does not list, cannot be returned to. */
@@ -1042,7 +1044,7 @@ window.__ModuleLoader__.load({
       return true
     }
 
-    /** `note` is appended to the body: a repeat label, or '' for the first announcement. */
+    /** `note` is the optional second body line: the repeat label and elapsed time. */
     function deliver(kind, sessionId, note, volume) {
       if (!anyChannelOn()) return
       if (!shouldRemind(sessionId)) {
@@ -1065,7 +1067,8 @@ window.__ModuleLoader__.load({
       const subject = notificationSubject(sessionId)
       const reveal = () => revealSession(sessionId)
       const tag = notificationTag(kind, sessionId)
-      const suffix = typeof note === 'string' ? note : ''
+      const suffix = typeof note === 'string' ? note.trim() : ''
+      const body = suffix === '' ? subject : subject + '\n' + suffix
       const title = kind === 'approval'
         ? copy.approvalTitle
         : kind === 'question'
@@ -1074,7 +1077,7 @@ window.__ModuleLoader__.load({
             ? copy.attentionTitle
             : copy.doneTitle
       const shown = settings.notifyEnabled
-        ? showNotification(title, subject + suffix, reveal, tag, chimePlayed)
+        ? showNotification(title, body, reveal, tag, chimePlayed)
         : false
       if (settings.soundEnabled && settings.notifyEnabled) {
         if (chimePlayed && shown) noteReminder(kind, 'rang')
@@ -1151,7 +1154,10 @@ window.__ModuleLoader__.load({
     /** A repeat says how long it has waited, so a late notification explains itself. */
     function repeatNote(record) {
       const seconds = Math.max(1, Math.round((Date.now() - record.since) / 1000))
-      return seconds < 60 ? copy.waitingForSeconds(seconds) : copy.waitingFor(Math.round(seconds / 60))
+      const elapsed = seconds < 60
+        ? copy.waitingForSeconds(seconds)
+        : copy.waitingFor(Math.round(seconds / 60))
+      return copy.repeatAgain + ' · ' + elapsed
     }
 
     /**
@@ -1242,12 +1248,12 @@ window.__ModuleLoader__.load({
         const pending = status.pendingInteraction
         if (pending && typeof pending.key === 'string') {
           track(sessionId, kindOf(pending), pending)
-          deliver(kindOf(pending), sessionId, copy.stillWaiting)
+          deliver(kindOf(pending), sessionId)
           return
         }
         if (status.running !== true && status.completionUnread === true) {
           track(sessionId, 'done', undefined)
-          deliver('done', sessionId, copy.stillWaiting)
+          deliver('done', sessionId)
         }
       })
     }
