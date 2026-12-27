@@ -4,6 +4,8 @@ English | [中文](README.md)
 
 ![Icon](icon.svg)
 
+> 🎬 Video introduction (Bilibili · 1:49): [DSH Attention reminders — the real plugin page, install and usage](https://t.bilibili.com/1286443782983647266?share_source=pc_native)
+
 A reminder plugin for DeepSeek Harness that **actually calls you back**: when a turn finishes, or when DSH is waiting for your approval or answer, it plays a chime and posts a system notification. While the window is in the background it always rings; while the window is in front it still rings for any **other session** you are not reading, and stays quiet only for the session you are viewing.
 
 The green or amber dot in the sidebar is useful only when you happen to look back at the screen. This plugin gets you back from whatever else you are doing.
